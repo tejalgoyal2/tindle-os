@@ -224,6 +224,8 @@ await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 55 } }, secon
 const power = (await site_()).power;
 await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 54 } }, second);
 assert.deepEqual((await site_()).power, power, "the battery is noted once in half an hour");
+await hit("kindle/sync", "POST", { since: 0, device: { ...good, battery: 55, since: 1798300000, version: "2.0" } }, second);
+{ const now = await site_(); assert.deepEqual(now.power.map((p) => p.battery), [55], "a Kindle that starts its battery over starts the line over"); assert.equal(now.device.version, "2.0"); assert.equal(now.version, readFileSync(at("../tindle.koplugin/app/version"), "utf8").trim()); }
 assert.ok(power.length >= 1 && power.length <= 120 && power.every((p) => p.at > 0 && p.battery >= 0 && p.battery <= 100));
 
 // Manga covers of your own.

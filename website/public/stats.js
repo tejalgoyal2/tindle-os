@@ -49,14 +49,14 @@ function reading(state) {
 
 // One card: is it well, what are you reading, how much room is left.
 function card(state) {
-  const { kindle, device: d, build } = state.about, at = $("#stats"), v = d ?? {};
+  const { kindle, device: d, build, version } = state.about, at = $("#stats"), v = d ?? {};
   if (!kindle || !kindle.seen) {
     at.replaceChildren(make("h2", { textContent: "Your Kindle" }), kindle ? make("p", { className: "quiet", textContent: "Connected. Tap Sync on the Kindle, and it shows up here." }) :
       make("div", { className: "none" }, make("p", { textContent: "No Kindle connected yet." }), make("button", { textContent: "Connect a Kindle", onclick: () => { state.settings(); $("#code").click(); } })));
     return;
   }
   const book = current(), free = has(v.size) && has(v.free) && v.size >= v.free;
-  const update = !v.build ? "This Kindle can't update itself yet. Copy the Tindle folder onto it over USB one last time." : v.build < build ? `Version ${build} is ready. On the Kindle: More, then Sync.` : null;
+  const update = !v.build ? "This Kindle can't update itself yet. Copy the Tindle folder onto it over USB one last time." : v.build < build ? `Version ${version} is ready. On the Kindle: More, then Sync.` : null;
   const lasts = has(v.days) && (v.days < 1 ? "less than a day left" : `about ${many(Math.round(v.days), "day")} left`);
   at.replaceChildren(...[make("h2", { textContent: "Your Kindle" }),
     update && make("p", { className: "notice", textContent: update }),
@@ -70,7 +70,7 @@ function card(state) {
 }
 
 function details(state) {
-  const { device: d, build, power } = state.about, v = d ?? {}, have = v.have ?? {}, at = $("#details"), { today, book } = state;
+  const { device: d, build, version, power } = state.about, v = d ?? {}, have = v.have ?? {}, at = $("#details"), { today, book } = state;
   const counts = [["books", "book"], ["manga", "manga chapter"], ["articles", "article"]].filter(([k]) => have[k] > 0).map(([k, one]) => many(have[k], one));
   const year = [...book.r.keys()].filter((x) => x.startsWith(today.slice(0, 4))).reduce((n, x) => n + read(state, x), 0), done = [...book.b.values()].filter((b) => !b.gone && (b.shelf ?? "books") === "books" && b.read > 0.97).length;
   const all = [
@@ -78,7 +78,7 @@ function details(state) {
     ...rows("Battery", [["Reading time left", has(v.hours) && (v.hours < 1 ? "Less than an hour" : `About ${many(Math.round(v.hours), "hour")}`)], ["Last syncs", history(power)]]),
     ...rows("Light", [["Light", has(v.light) && (v.light ? `${v.light} of 10` : "Off")], ["Warmth", has(v.warmth) && `${v.warmth} of 10`], ["Dark mode", typeof v.night === "boolean" && (v.night ? "On" : "Off")]]),
     ...rows("Inside", [["Memory", memory(v)], ["Temperature", has(v.temp) && `${v.temp} °C`], ["Running for", v.up >= 60 && (v.up >= 172800 ? many(Math.floor(v.up / 86400), "day") : time(v.up))], ["Kept light", has(v.lean) && (v.lean ? `${v.lean} KOReader extras are off` : "No")]]),
-    ...rows("About", [["Tindle OS", v.build && `Version ${v.build}${v.build < build ? `, ${build} is ready` : ", the newest"}`], ["Model", v.model], ["Screen", v.w && v.h && `${v.w} × ${v.h}`], ["KOReader", v.reader]])];
+    ...rows("About", [["Tindle OS", v.build && `${v.version ? `Version ${v.version}` : "An older version"}${v.build < build ? `, ${version} is ready` : ", the newest"}`], ["Model", v.model], ["Screen", v.w && v.h && `${v.w} × ${v.h}`], ["KOReader", v.reader]])];
   at.replaceChildren(...(all.length ? [make("div", { className: "groups" }, ...all)] : [make("p", { className: "quiet", textContent: "Shows up after the first sync." })]));
 }
 

@@ -47,7 +47,7 @@ const DEVICE = {
   w: whole(1, 1e4), h: whole(1, 1e4), battery: whole(0, 100), charging: flag, days: number(0, 1000), hours: number(0, 1e4),
   free: whole(0, 1e13), size: whole(0, 1e13), memory: whole(0, 1e12), ram: whole(0, 1e12), ramfree: whole(0, 1e12),
   temp: whole(-50, 120), light: whole(0, 10), warmth: whole(0, 10), night: flag, up: whole(0, 1e9),
-  model: words(40), reader: words(40), lean: whole(0, 1000), build: whole(1, 1e9), problem: words(600),
+  model: words(40), reader: words(40), lean: whole(0, 1000), build: whole(1, 1e9), version: words(12), since: whole(1, 1e11), problem: words(600),
   reading: (x) => (typeof x === "string" && /^\w{16}$/.test(x) ? x : undefined),
   have: (x) => (x && typeof x === "object" ? { books: count(x.books), manga: count(x.manga), articles: count(x.articles) } : undefined),
 };
@@ -376,7 +376,7 @@ export class Box extends DurableObject {
       device: this.note("device"),
       power: this.note("power") ?? [],
       covers: this.sql.exec("SELECT substr(book, 3) AS id FROM cover WHERE book LIKE 'b:%'").toArray().map((c) => c.id),
-      build: APP.build,
+      build: APP.build, version: APP.version,
     };
   }
 
@@ -401,7 +401,7 @@ export class Box extends DurableObject {
     if (body.device && typeof body.device === "object") {
       const device = deviceFrom(body.device);
       this.note("device", device);
-      this.powerNow(device.battery);
+      this.powerNow(device.battery, device.since);
     }
     reply.books = this.sql.exec("SELECT id, name, size, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state = 'waiting' ORDER BY series, number, at").toArray();
     reply.pictures = this.sql.exec("SELECT id, size FROM picture").toArray();
@@ -430,8 +430,10 @@ export class Box extends DurableObject {
   }
 
   // The battery as it was at past syncs, for the line on the website: one in half an hour, 120 at most.
-  powerNow(battery) {
-    const past = this.note("power") ?? [], now = Date.now();
+  // When the Kindle starts its own count over (`since`), so does the line.
+  powerNow(battery, since) {
+    let past = this.note("power") ?? []; const now = Date.now();
+    if (since && since !== this.note("since")) { past = []; this.note("since", since); this.note("power", past); }
     if (battery === undefined || (past.length && now - past.at(-1).at < 18e5)) return;
     this.note("power", [...past, { at: now, battery }].slice(-120));
   }

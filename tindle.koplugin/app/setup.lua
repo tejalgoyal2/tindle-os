@@ -15,7 +15,6 @@ local Rows = require("tindle/rows")
 local Safe = require("tindle/safe")
 local Store = require("tindle/store")
 local Sync = require("tindle/sync")
-local on = require("tindle/on")
 local _ = require("gettext")
 local px = Page.px
 
@@ -212,10 +211,13 @@ end
 function pages.system()
     local rows, p = {}, Power.now()
     local function add(r) rows[#rows + 1] = r end
-    add{ icon = "i-page", text = _("Tindle OS"), value = _("Version") .. " " .. on.n }
+    add{ icon = "i-page", text = _("Tindle OS"), value = _("Version") .. " " .. Facts.version() }
     add{ icon = "i-battery", text = _("Battery"), value = p.full .. "%" .. (p.charging and ", " .. _("charging") or ""), bar = p.full / 100 }
     add{ text = _("Lasts about"), value = p.days and long(p.days) or _("Still learning") }
     if p.hours then add{ text = _("Reading time left"), value = math.max(1, math.floor(p.hours + 0.5)) .. " " .. _("hours") } end
+    add{ icon = "i-undo", text = _("Start the battery over"), note = _("Forgets the past and learns again from now."), go = function(page)
+        page.app:sure(_("Forget how the battery did so far? The estimate is back in a day or so."), _("Start over"), function() Power.forget(); page:refresh() end)
+    end }
     local total, free, own = Facts.memory()
     if total and free then
         add{ icon = "i-chip", text = _("Memory"), value = gb(total - free) .. " " .. _("of") .. " " .. gb(total), bar = (total - free) / total }

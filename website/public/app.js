@@ -153,8 +153,8 @@ function drawSettings() {
   const { kindle, calendar } = state.about;
   $("#code").textContent = kindle ? "Connect another" : "Connect a Kindle";
   $("#paired").textContent = !kindle ? "Not connected." : kindle.seen ? `Connected, last synced ${ago(kindle.seen)}.` : "Connected. Tap Sync on the Kindle.";
-  const { build, device } = state.about;
-  $("#version").textContent = build ? `Tindle OS, version ${build}. ${!device?.build ? "" : device.build < build ? `Your Kindle has version ${device.build} and updates with its next sync.` : "Your Kindle has it too."}` : "";
+  const { build, version, device } = state.about;
+  $("#version").textContent = build ? `Tindle OS, version ${version}. ${!device?.build ? "" : device.build < build ? `Your Kindle has ${device.version ? `version ${device.version}` : "an older one"} and updates with its next sync.` : "Your Kindle has it too."}` : "";
   $("#cancel").hidden = !kindle;
   $("#code").classList.toggle("line", !!kindle);
   // The code stays up until it's used or has run out.
