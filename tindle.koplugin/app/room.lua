@@ -7,9 +7,13 @@ goes off at 100 MB, and it never lets go of a chapter you've finished. Here:
   - near its end the next one is made ready in another process: its file is read once, so the system has
     it at hand but may take that memory back, and its first page is drawn and put where KOReader looks
     for it. Nothing of that stays in our own memory.
+  - when you turn into it, that page is on the screen at once, while KOReader is still opening the file
 ]]
+local Device = require("device")
 local ffiutil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
+local Line = require("tindle/line")
+local Picture = require("tindle/picture")
 local Safe = require("tindle/safe")
 
 local Room = { MOST = 32 * 1024 * 1024 }
@@ -57,45 +61,73 @@ end
 
 -- Make `file` ready to follow the book that's open in `ui`. Once per chapter; costs nothing when it's
 -- never opened, and opening it works the same without this.
-local ready
-function Room.ahead(ui, file, before)
+local ready, first
+function Room.forget() ready, first = nil, nil end -- it should look different now
+
+function Room.ahead(ui, file, crisp, before)
     if ready == file or not ui.document or lfs.attributes(file, "mode") ~= "file" then return end
-    ready = file
+    ready, first = file, nil
     local view, now, all = ui.view, ui.document, pages()
     local zooming = ui.zooming
-    local dimen = zooming and zooming.dimen
-    local fits = dimen and zooming.zoom_mode == "page" and view and not view.page_scroll and (not view.footer_visible or view.footer.settings.reclaim_height)
+    local dimen, fit = zooming and zooming.dimen, zooming and zooming.zoom_mode
+    local fits = dimen and (fit == "page" or fit == "pagewidth") and view and not view.page_scroll and (not view.footer_visible or view.footer.settings.reclaim_height)
     local state = view and view.state or {}
-    local W, H, gamma, sat = dimen and dimen.w, dimen and dimen.h, state.gamma, state.saturation
+    local W, H, gamma, sat = dimen and dimen.w, dimen and dimen.h, state.gamma or 1, state.saturation or 1
     local mode, cleanup = now.render_mode, now.configurable and now.configurable.background_cleanup
-    local pid = ffiutil.runInSubProcess(function()
+    local pid, pipe = ffiutil.runInSubProcess(function(_pid, out)
         pcall(before)
         local f = io.open(file, "rb")
         if f then while f:read(262144) do end f:close() end
+        local told = ""
         if fits and all then pcall(function()
             local doc = require("document/documentregistry"):openDocument(file)
             if not doc then return end
             doc.render_mode = mode
             if doc.configurable then doc.configurable.background_cleanup = cleanup end
-            local size = doc:getNativePageDimensions(1)
+            Picture.put(doc, crisp)
+            local page = tonumber(require("docsettings"):open(file):readSetting("last_page")) or 1
+            page = math.max(1, math.min(page, doc:getPageCount()))
+            local size = doc:getNativePageDimensions(page)
             all:clear()
-            require("document/document").renderPage(doc, 1, nil, math.min(W / size.w, H / size.h), 0, gamma or 1, sat or 1)
+            local wide = W / size.w
+            local tile, hash = Picture.draw(doc, page, Picture.snap(fit == "page" and math.min(wide, H / size.h) or wide), gamma, sat)
             all:serialize(file)
+            if tile and tile.bb and not hash:find("\n", 1, true) then told = page .. " " .. doc:getPageCount() .. " " .. hash end
             doc:close()
         end) end
-    end)
+        if out then ffiutil.writeToFD(out, told, true) end
+    end, true)
     if not pid then return end
     local tries = 0
     local function done()
         tries = tries + 1
-        if not ffiutil.isSubProcessDone(pid) then
-            if tries < 60 then Safe.later(1, "the next chapter", done) else ffiutil.terminateSubProcess(pid) end
-            return
+        if tries < 70 and not ffiutil.isSubProcessDone(pid) then
+            if tries == 60 then ffiutil.terminateSubProcess(pid) end
+            return Safe.later(1, "the next chapter", done)
         end
-        local store = pages()
+        local store, told = pages(), pipe and tries < 60 and ffiutil.readAllFromFD(pipe) or ""
         if store then store:refreshSnapshot() end
+        local page, count, hash = told:match("^(%d+) (%d+) (.+)$")
+        if hash and ready == file then first = { file = file, page = tonumber(page), count = tonumber(count), hash = hash } end
     end
     Safe.later(1, "the next chapter", done)
+end
+
+-- Put the page `file` opens at on the screen, before KOReader begins opening it. Says whether it could.
+function Room.show(ui, file)
+    local it, all, screen = first, pages(), Device.screen
+    first = nil
+    if not it or it.file ~= file or not all or not screen.refreshPartial then return false end
+    local tile = all:check(it.hash, require("document/tilecacheitem"))
+    if not tile or not tile.bb then return false end
+    local W, H, bb = screen:getWidth(), screen:getHeight(), screen.bb
+    local w, h = math.min(W, tile.bb:getWidth()), math.min(H, tile.bb:getHeight())
+    bb:paintRect(0, 0, W, H, require("ffi/blitbuffer").COLOR_WHITE)
+    local how = ui.document and ui.document.sw_dithering and "ditherblitFrom" or "blitFrom" -- as KOReader will do it
+    bb[how](bb, tile.bb, math.floor((W - w) / 2), math.floor((H - h) / 2), 0, 0, w, h)
+    if it.count > 1 then Line.draw(bb, 0, 0, (it.page - 1) / (it.count - 1), ui.view and ui.view.inverse_reading_order) end
+    screen:refreshPartial(0, 0, W, H)
+    return true
 end
 
 return Room

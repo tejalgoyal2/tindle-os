@@ -245,6 +245,22 @@ function Library.beside(file, by)
 end
 function Library.after(file) return (Library.beside(file, 1)) end
 
+-- Books and series you've put back for later, although you've begun them. A manga goes by its series.
+local function key(thing) return thing.items and "=" .. thing.name or thing.shelf == "manga" and "=" .. (thing.series or "") or thing.id end
+function Library.isLater(thing)
+    for _, id in ipairs((Store.settings.later or {}).ids or {}) do if id == key(thing) then return true end end
+    return false
+end
+function Library.putOff(thing, yes)
+    if Library.isLater(thing) == yes then return end
+    local ids = {}
+    for _, id in ipairs((Store.settings.later or {}).ids or {}) do if id ~= key(thing) then ids[#ids + 1] = id end end
+    if yes then ids[#ids + 1] = key(thing) end
+    while #ids > 200 do table.remove(ids, 1) end
+    Store.put("s", "later", { ids = ids })
+    Store.save()
+end
+
 function Library.remove(item)
     os.remove(item.file)
     pcall(function() DocSettings:open(item.file):purge() end)

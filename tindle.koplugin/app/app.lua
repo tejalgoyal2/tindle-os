@@ -16,12 +16,14 @@ local Line = require("tindle/line")
 local Link = require("tindle/link")
 local Looks = require("tindle/looks")
 local Power = require("tindle/power")
+local Picture = require("tindle/picture")
 local Prefs = require("tindle/prefs")
 local Room = require("tindle/room")
 local Safe = require("tindle/safe")
 local Store = require("tindle/store")
 local Sync = require("tindle/sync")
 local Timer = require("tindle/timer")
+local Zoom = require("tindle/zoom")
 
 -- KOReader rebuilds plugins whenever it moves between a book and the library, so what must
 -- outlive that sits here.
@@ -42,6 +44,8 @@ function App:init()
     on.goodbye = function() if live.app then live.app:goodbye() end end
     -- Once: the line at the bottom of a book becomes just the page.
     if not Store.file:isTrue("own_footer") then Safe.call("the page number", Prefs.footer); Store.keep("own_footer", true) end
+    -- Once: what the battery did before this version says nothing about this one.
+    if not Store.file:readSetting("power_since") then Safe.call("the battery", Power.forget) end
     Timer.heard = function(worked) if live.app then live.app:rang(worked) end end
     Safe.call("the focus timer", Timer.arm)
     Dispatcher:registerAction("tindle_home", { category = "none", event = "TindleHome", title = _("Tindle OS"), general = true })
@@ -56,20 +60,42 @@ function App:broken() return live.page and live.page.broken end
 function App:go(name, args)
     if Features.off(name) then name, args = "home", nil end
     args = args or {}
-    args.app = self
+    if self.ui.document then -- from a page that lies over a book: the book is put away first
+        live.want = { name, args }
+        return self:onTindleHome()
+    end
+    args.app, args.over = self, nil
+    self:put(name, args)
+end
+function App:put(name, args)
     local before = live.page
     live.page = require("tindle/" .. name):new(args)
     UIManager:show(live.page)
     if before then UIManager:close(before) end
 end
+-- A page of ours over the open book, which stays as it is. Going back is only lifting it off again.
+function App:over(name, args)
+    args.app, args.over = self, self.ui.document.file
+    self:put(name, args)
+end
+function App:under()
+    local page = live.page
+    live.page = nil
+    Library.forget()
+    if page then UIManager:close(page, "partial") end
+end
 
 function App:showHome()
     live.away, on.opening = nil, nil
     Power.note("awake")
-    local want, series = live.want, nil
+    local want = live.want or { "home" }
     live.want = nil
-    if want then for _i, s in ipairs(Library.scan().manga) do if s.name == want then series = s end end end
-    if series then self:go("series", { series = series }) else self:go("home") end
+    if want[1] == "series" then -- counted anew, now that the chapter is closed
+        local name = want[2].series.name
+        want = { "shelves" }
+        for _i, s in ipairs(Library.scan().manga) do if s.name == name then want = { "series", { series = s } } end end
+    end
+    self:go(want[1], want[2])
     -- Looking through KOReader's records can wait until the page is up.
     Safe.later(1.5, "after opening", function()
         if live.app ~= self or self.gone then return end
@@ -203,6 +229,12 @@ function App:openMenu()
     if menu then (menu.tindle_kept or menu.onShowMenu)(menu) end
 end
 
+-- Taking something off the Kindle for good: asked twice.
+function App:bin(name, fn)
+    self:sure(_("Remove this from the Kindle?") .. "\n\n" .. name, _("Remove"), function()
+        UIManager:nextTick(Safe.wrap("asking again", function() self:sure(_("Are you sure? The file is deleted and can't be brought back.") .. "\n\n" .. name, _("Delete it"), fn) end))
+    end)
+end
 function App:sure(text, yes, fn)
     UIManager:show(require("ui/widget/confirmbox"):new{ text = text, ok_text = yes, ok_callback = Safe.wrap("a choice", fn) })
 end
@@ -301,7 +333,7 @@ function App:updated(reply, asked)
     if reply.look then Looks.forget(); require("tindle/scene").forget() end
     if (reply.news or 0) > 0 or reply.look or #(reply.got or {}) > 0 then self:prepareSleep() end
     -- Only change over when nothing else is open; otherwise it waits for the next time you're here.
-    if reply.build and live.page and UIManager:getTopmostVisibleWidget() == live.page and self.shell:changeOver() then
+    if reply.build and live.page and not self.ui.document and UIManager:getTopmostVisibleWidget() == live.page and self.shell:changeOver() then
         UIManager:show(InfoMessage:new{ text = _("Tindle OS has something new. Everything is where you left it."), timeout = 4 })
         return
     end
@@ -423,9 +455,11 @@ function App:onReaderReady()
         end)
     end
     self:takeOver()
+    Safe.call("the pictures", self.pictures, self)
     Line.put(self.ui)
     Room.limit()
     Room.watch(self.ui)
+    Safe.later(3, "the chapters beside it", function() if not self.gone then self:sides() end end) -- so the reading bar needn't
 end
 
 -- The gestures of KOReader's that stay in a book: light and warmth along the edges, a corner to mark the
@@ -486,7 +520,7 @@ function App:takeOver()
         status.onEndOfBook = function(...)
             if not ui.document then return true end -- closed already, and this turn came too late
             local done = Safe.call("the end", function()
-                local after = Library.after(ui.document.file)
+                local after = self:sides()[1]
                 self:sitting(true)
                 if after then self:switchTo(after)
                 else
@@ -499,6 +533,29 @@ function App:takeOver()
         end
     end
 end
+-- A manga is drawn at its own size and crisp, and a finger held on it looks closer at that spot. KOReader
+-- would guess which panel you meant, cut it out and show it alone, now and then lying on its side.
+function App:pictures()
+    local ui = self.ui
+    local item, zooming, hold = ui.document and Library.find(ui.document.file), ui.zooming, ui.highlight
+    if not item or item.shelf ~= "manga" or not Zoom.can(ui) or not zooming or zooming.tindle_kept or not zooming.getZoom then return end
+    local _ink, crisp = Picture.choice(item.series)
+    Picture.put(ui.document, crisp)
+    local theirs = zooming.getZoom
+    zooming.tindle_kept = theirs
+    zooming.getZoom = function(...)
+        local zoom, wide, high = theirs(...)
+        return zoom and Picture.snap(zoom), wide, high
+    end
+    if zooming.setZoom and zooming.current_page then zooming:setZoom() end
+    local function closer(_this, _arg, ges)
+        Safe.call("zoom", function() UIManager:show(Zoom:new{ app = self, ui = ui, spot = ges and ges.pos }) end)
+        return true
+    end
+    if hold then hold.onHold = closer end
+    zooming.onSpread = closer
+    zooming.onPinch = function() return true end
+end
 -- From one chapter straight into another.
 function App:switchTo(item)
     local ui = self.ui
@@ -507,12 +564,19 @@ function App:switchTo(item)
         if not ui.document then return end
         if not util.fileExists(item.file) then on.opening = nil; Library.forget() return self:onTindleHome() end
         self:prime(item.file)
-        ui:switchDocument(item.file)
+        local page = live.page
+        live.page = nil
+        if page then UIManager:close(page) end
+        -- Its first page, or else the last one of this chapter, stays up until KOReader is ready. No message.
+        Safe.call("the next page", Room.show, ui, item.file)
+        ui:switchDocument(item.file, true)
     end))
 end
--- Out of a chapter, to the page of its series.
+-- From a chapter to all of them. Going back from there is the page you were on.
 function App:toSeries(item)
-    live.want = item and item.series
+    self:sitting()
+    Library.forget()
+    for _i, s in ipairs(Library.scan().manga) do if item and s.name == item.series then return self:over("series", { series = s }) end end
     self:onTindleHome()
 end
 
@@ -521,15 +585,28 @@ function App:onPageUpdate()
     if self.turns % 10 == 0 then Safe.call("evening light", Light.evening) end -- reading into the evening
     if self.turns % 2 == 0 then Safe.call("the next chapter", self.ahead, self) end
 end
+-- The chapters before (-1) and after (1) the open one, looked up once.
+function App:sides()
+    local file = self.ui.document and self.ui.document.file
+    if not file then return {} end
+    if self.known ~= file then
+        self.known = file
+        self.around = { [-1] = Library.beside(file, -1), [1] = Library.beside(file, 1) }
+        Library.forget() -- the rest of the library needn't stay in memory
+    end
+    return self.around
+end
 -- Four pages from the end the next chapter is made ready.
 function App:ahead()
     local ui = self.ui
     if not ui.paging or not ui.document or (ui.document:getPageCount() or 0) - (ui:getCurrentPage() or 0) > 4 then return end
     if ui.document.file == self.made then return end
     self.made = ui.document.file
-    local after = Library.after(ui.document.file)
-    Library.forget()
-    if after then Room.ahead(ui, after.file, function() self:prime(after.file) end) end
+    local after = self:sides()[1]
+    if after then
+        local _ink, crisp = Picture.choice(after.series)
+        Room.ahead(ui, after.file, crisp, function() self:prime(after.file) end)
+    end
 end
 function App:sitting(finished)
     if not self.ui.document or not self.since then return end
@@ -575,13 +652,14 @@ function App:prime(file)
     local doc = require("docsettings"):open(file)
     local rtl = require("tindle/series").backwards(item.series)
     local fresh = doc:readSetting("kopt_page_scroll") == nil
-    local way = Store.settings["way:" .. item.series] or {}
+    local way, ink = Store.settings["way:" .. item.series] or {}, (Picture.choice(item.series))
     local anew = (way.fit or way.ink) and doc:readSetting("tindle_way") ~= way.at -- the series was given another look since
     if fresh or anew or doc:readSetting("inverse_reading_order") ~= rtl then
         doc:saveSetting("inverse_reading_order", rtl)
         if fresh then -- a whole page at a time, unless you've since changed it yourself
             doc:saveSetting("kopt_page_scroll", 0)
             doc:saveSetting("zoom_mode", "page")
+            if ink then doc:saveSetting("kopt_contrast", ink) end
         end
         if anew then
             if way.fit then doc:saveSetting("zoom_mode", way.fit) end
@@ -593,6 +671,9 @@ function App:prime(file)
 end
 
 function App:openBook(file)
+    local here = self.ui.document
+    if here and here.file == file then return self:under() end
+    if here and util.fileExists(file) then return self:switchTo({ file = file }) end
     if not util.fileExists(file) then
         Library.forget()
         UIManager:show(InfoMessage:new{ text = _("That file isn't on the Kindle any more.") })
@@ -600,6 +681,8 @@ function App:openBook(file)
         return
     end
     if not mayOpen() then return end
+    local item = Library.find(file)
+    if item then Library.putOff(item, false) end -- in your hands again
     self:prime(file)
     Library.forget() -- the whole library doesn't need to sit in memory while you read
     local page = live.page

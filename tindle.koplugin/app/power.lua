@@ -17,6 +17,13 @@ function Power.note(next_is)
     Store.keep("power", list)
 end
 
+-- Learn it all again from here. The website starts its line anew as well.
+function Power.forget()
+    Store.keep("power", nil)
+    Store.keep("power_since", os.time())
+    Power.note("awake")
+end
+
 -- Percent used per day overall, and per hour while awake. Nothing until there's enough to go on.
 function Power.rate(list)
     list = list or Store.file:readSetting("power") or {}
