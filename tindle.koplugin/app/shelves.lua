@@ -97,23 +97,29 @@ function Shelves:sort()
             elseif b.items then new[#new + 1] = b
             elseif s == "articles" then -- they get a pile of their own
             elseif read > 0.97 then done[#done + 1] = b
-            elseif read > 0 then now[#now + 1] = b
+            elseif read > 0 and not Library.isLater(b) then now[#now + 1] = b
             else new[#new + 1] = b end
         end
     end
     for _i, s in ipairs(self.lib.manga) do
         local item = Library.continue(s)
         if not wanted(s) then -- not this time
+        elseif Library.isLater(s) then new[#new + 1] = s
         elseif s.at > 0 and s.done < #s.items and (item.rec.read or 0) > 0 or (s.done > 0 and s.done < #s.items) then now[#now + 1] = { set = s, item = s.items[1], at = s.at } end
         if wanted(s) then manga[#manga + 1] = s end
     end
     table.sort(now, function(a, b) return (a.at or 0) > (b.at or 0) end)
-    -- The books in your hands: at most four face out, the rest go back in the row.
+    -- The books in your hands, four at a time face out, with an arrow to the others.
+    if (self.nowfrom or 0) >= #now then self.nowfrom = 0 end
+    local begun = self.nowfrom or 0
     for i, b in ipairs(now) do
-        if i <= 4 then put({ kind = "front", item = b.item or b, set = b.set, name = b.set and b.set.name or short(b.rec.title or b.name), w = px(236), gap = px(66) }, self.rise + px(#self.tags > 0 and 22 or 32), _("Reading now"))
-        elseif not b.set then table.insert(new, 1, b) end
+        if i > begun and i <= begun + 4 then put({ kind = "front", item = b.item or b, set = b.set, name = b.set and b.set.name or short(b.rec.title or b.name), w = px(236), gap = px(66) }, self.rise + px(#self.tags > 0 and 22 or 32), _("Reading now"))
+        end
     end
-    if self.planks[1] then self.planks[1].label = _("Reading now") end
+    if self.planks[1] then
+        self.planks[1].label = _("Reading now")
+        self.planks[1].fore, self.planks[1].aft = begun > 0 and begun - 4 or nil, begun + 4 < #now and begun + 4 or nil
+    end
     each(new, #now > 0 and _("To read") or _("Books"))
     each(manga, _("Manga"))
     local papers = {}
@@ -312,6 +318,8 @@ function Shelves:compose()
                 else missing[#missing + 1] = t.item end
             end
         end
+        if p.fore then self:icon("i-left", px(24), floor - p.high / 2, 46, 0x33); self:hit(0, floor - p.high, px(50), p.high, "along", p.fore) end
+        if p.aft then self:icon("i-right", W - px(28), floor - p.high / 2, 46, 0x33); self:hit(W - px(90), floor - p.high, px(90), p.high, "along", p.aft) end
         -- What's left of the shelf belongs to whoever lives here.
         local room, x, n = (p.room or 0), W - M, 0
         while room > px(150) and #p.things > 0 and n < 2 do
@@ -331,6 +339,8 @@ function Shelves:compose()
         local more = last < #self.planks
         self:text(more and _("More shelves") or _("Back to the first shelf"), W / 2, bottom - px(8), 34, { align = "center", color = self.GREY })
         self:hit(W / 4, bottom - px(56), W / 2, px(62), "turn", more and last + 1 or 1)
+        if self.from > 1 then self:icon("i-left", W / 4 - px(40), bottom - px(20), 40, 0x44); self:hit(W / 4 - px(140), bottom - px(60), px(140), px(66), "earlier") end
+        if more then self:icon("i-right", W * 0.75 + px(40), bottom - px(20), 40, 0x44); self:hit(W * 0.75, bottom - px(60), px(140), px(66), "turn", last + 1) end
         self.forth, self.pages = more and last + 1 or nil, self.pages or {}
     else self.forth = nil end
     self.app:fill(missing)
@@ -351,18 +361,27 @@ function Shelves:tagline(y)
         self:hit(x, y - px(6), w, px(82), "tag", t[2])
         x = x + w + px(14)
     end
-    if fits < #list or (self.tagfrom or 0) > 0 then
-        self:icon(fits < #list and "i-right" or "i-left", self.W - self.M - px(24), y + px(35), 44, 0x44)
-        self:hit(self.W - self.M - px(80), y - px(6), px(128), px(82), "tags", fits < #list and (self.tagfrom or 0) + fits - 1 or 0)
+    if (self.tagfrom or 0) > 0 then
+        self:icon("i-left", px(24), y + px(35), 44, 0x44)
+        self:hit(0, y - px(6), self.M, px(82), "tags", math.max(0, self.tagfrom - 3))
+    end
+    if fits < #list then
+        self:icon("i-right", self.W - self.M - px(24), y + px(35), 44, 0x44)
+        self:hit(self.W - self.M - px(80), y - px(6), px(128), px(82), "tags", (self.tagfrom or 0) + math.max(1, fits - 1))
     end
     return px(88)
 end
 
 function Shelves:back() self.app:go("shelves") end
+function Shelves:earlier()
+    self.from = self.before and self.before[1] or 1
+    self.before = self.before and self.before[2]
+    self:refresh()
+end
 function Shelves:swiped(way)
     if (way == "north" or way == "west") and self.forth then self.before = { self.from, self.before }; self.from = self.forth; self:refresh()
     elseif way == "south" or way == "east" then
-        if self.from > 1 then self.from = self.before and self.before[1] or 1; self.before = self.before and self.before[2]; self:refresh() elseif self.group then self:back() end
+        if self.from > 1 then self:earlier() elseif self.group then self:back() end
     end
 end
 
@@ -377,6 +396,8 @@ function Shelves:tapped(what, t)
         self:sort()
         self:refresh()
     elseif what == "tags" then self.tagfrom = t; self:refresh()
+    elseif what == "earlier" then self:earlier()
+    elseif what == "along" then self.nowfrom = t; self:sort(); self:refresh()
     elseif what == "storage" then self.app:go("setup", { what = "storage" })
     elseif t.set and self.lib.manga then
         for _i, s in ipairs(self.lib.manga) do if s == t.set then

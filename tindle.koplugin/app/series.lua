@@ -25,8 +25,13 @@ function Series.backwards(name)
 end
 
 function Series:per() local s = SHAPE[self.view()] return s[1] * s[2] end
+-- The chapter you're at: the open one, when this lies over it.
+function Series:current()
+    for i, it in ipairs(self.over and self.series.items or {}) do if it.file == self.over then return it, i end end
+    return Library.continue(self.series)
+end
 function Series:toNow()
-    local _item, i = Library.continue(self.series)
+    local _item, i = self:current()
     self.first = math.floor((i - 1) / self:per()) * self:per() + 1
 end
 function Series:setup() self:toNow() end
@@ -44,7 +49,7 @@ function Series.called(item) return item.label and (item.name:lower():find("vol"
 function Series:compose()
     local s, W, M = self.series, self.W, self.M
     self:land(px(560), "series", 83, { low = 190, pitch = 84, tall = 0.9, melt = 90 })
-    self:crumb(_("Library"))
+    self:crumb(self.over and Series.called((self:current())) or _("Library"))
     self:corner()
     local cw, ch, top = px(256), px(384), px(108)
     self:rect(M - px(6), top - px(6), cw + px(12), ch + px(12), self.WHITE, 10)
@@ -54,11 +59,13 @@ function Series:compose()
     local x = M + cw + px(40)
     self:text(s.name, x, px(176), 68, { face = "display", color = self.SKY, width = W - M - x })
     self:text(s.done .. " " .. _("of") .. " " .. #s.items .. " " .. _("read") .. ", " .. Library.big(Library.weight(s)), x, px(232), 36, { color = self.SKY })
-    local item = Library.continue(s)
+    local item = self:current()
     local started = s.done > 0 or (item.rec.read or 0) > 0
-    self:button((started and _("Continue") or _("Start")) .. " " .. _("with") .. " " .. (item.label or "1"), x, px(270), W - M - x, px(104), "read", item, true, "i-book")
-    self:button(Series.backwards(s.name) and _("Right to left") or _("Left to right"), x, px(392), (W - M - x - px(16)) * 0.62, px(84), "way", nil, false, Series.backwards(s.name) and "i-left" or "i-right")
-    self:button(_("Tags"), x + (W - M - x - px(16)) * 0.62 + px(16), px(392), (W - M - x - px(16)) * 0.38, px(84), "tags", nil, false, "i-tag")
+    self:button(self.over and _("Back to your page") or (started and _("Continue") or _("Start")) .. " " .. _("with") .. " " .. (item.label or "1"), x, px(270), W - M - x, px(104), "read", item, true, "i-book")
+    local room, back, later = W - M - x - px(32), Series.backwards(s.name), Library.isLater(s)
+    self:button(back and _("Right to left") or _("Left to right"), x, px(392), room * 0.42, px(84), "way", nil, false, back and "i-left" or "i-right")
+    self:button(_("Tags"), x + room * 0.42 + px(16), px(392), room * 0.23, px(84), "tags", nil, false, "i-tag")
+    self:button(later and _("Read now") or _("Not now"), x + room * 0.65 + px(32), px(392), room * 0.35, px(84), "later", not later, false, later and "i-book" or "i-undo")
 
     -- Three ways to show them, the one you're in filled.
     local view = self.view()
@@ -139,7 +146,7 @@ function Series:numbers(it, at, i, now)
     self:hit(x, y, w + gap, h + gap, "chapter", it)
 end
 
-function Series:back() self.app:go("shelves", { shelf = "manga" }) end
+function Series:back() if self.over then return self.app:under() end self.app:go("shelves", { shelf = "manga" }) end
 function Series:turn(by)
     local to = self.first + by * self:per()
     if to < 1 or to > #self.series.items then return false end
@@ -160,8 +167,14 @@ function Series:tapped(what, arg)
         self:toNow()
         self:refresh(0, px(490), self.W, self.H - Page.NAV - px(490))
     elseif what == "way" then
-        Store.put("s", "way:" .. self.series.name, { rtl = not Series.backwards(self.series.name) })
+        local way = {}
+        for k, v in pairs(Store.settings["way:" .. self.series.name] or {}) do way[k] = v end -- how it's drawn stays
+        way.rtl = not Series.backwards(self.series.name)
+        Store.put("s", "way:" .. self.series.name, way)
         Store.save()
+        self:refresh(0, px(380), self.W, px(110))
+    elseif what == "later" then
+        Library.putOff(self.series, arg) -- "Not now" puts it back among the ones to read
         self:refresh(0, px(380), self.W, px(110))
     elseif what == "tags" then UIManager:show(require("tindle/tagcard"):new{ app = self.app, thing = self.series, title = self.series.name })
     else self.app:openBook(arg.file) end

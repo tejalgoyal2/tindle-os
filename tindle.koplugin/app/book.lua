@@ -41,7 +41,14 @@ function Book:compose()
     self:button(read > 0.97 and _("Mark as not read") or _("Mark as finished"), M, px(586), w, px(92), "mark", nil, false, "i-check")
     if self.series then self:button(_("Read up to here"), M + w + px(24), px(586), w, px(92), "upto", nil, false, "i-shelves")
     else self:button(_("Tags"), M + w + px(24), px(586), w, px(92), "tags", nil, false, "i-tag") end
-    self:button(_("Remove from the Kindle"), M, px(700), W - 2 * M, px(92), "remove", nil, false, "i-close")
+    -- Begun, but not now: back between the others. The open chapter can't be taken away from under you.
+    local both, open = not self.series and read > 0 and read <= 0.97, self.app.ui.document
+    if both then
+        local later = Library.isLater(item)
+        self:button(later and _("Put in Reading now") or _("Put back in To read"), M, px(700), w, px(92), "later", not later, false, later and "i-book" or "i-undo")
+    end
+    if open and open.file == item.file then self:text(_("This is the one you have open."), M, px(756), 34, { color = self.GREY })
+    else self:button(_("Remove from the Kindle"), both and M + w + px(24) or M, px(700), both and w or W - 2 * M, px(92), "remove", nil, false, "i-bin") end
 end
 
 -- Write down that it's read, or isn't.
@@ -58,12 +65,17 @@ function Book:done()
     Library.forget()
     self:shut()
     if name then
-        for _i, s in ipairs(Library.scan().manga) do if s.name == name then return self.app:go("series", { series = s }) end end
+        for _i, s in ipairs(Library.scan().manga) do
+            if s.name == name then
+                if self.app.ui.document then return self.app:over("series", { series = s }) end
+                return self.app:go("series", { series = s })
+            end
+        end
     end
     self.app:go("shelves")
 end
 
-function Book:tapped(what)
+function Book:tapped(what, arg)
     local item, app = self.item, self.app
     if what == "read" then self:shut(); app:openBook(item.file)
     elseif what == "mark" then
@@ -77,11 +89,12 @@ function Book:tapped(what)
         end
         Store.save()
         self:done()
+    elseif what == "later" then Library.putOff(item, arg); self:done()
     elseif what == "tags" then
         self:shut()
         UIManager:show(require("tindle/tagcard"):new{ app = app, thing = item, title = item.rec.title or item.name })
     elseif what == "remove" then
-        app:sure(_("Delete this from the Kindle?") .. "\n\n" .. (self.series and self.series.name .. ", " .. require("tindle/series").called(item) or item.rec.title or item.name), _("Delete"), function()
+        app:bin(self.series and self.series.name .. ", " .. require("tindle/series").called(item) or item.rec.title or item.name, function()
             Library.remove(item)
             self:done()
         end)
