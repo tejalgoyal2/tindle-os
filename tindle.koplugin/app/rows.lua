@@ -42,7 +42,12 @@ function Rows:compose()
             self:text(r.text, x, y + px(60), 42, { width = right - x })
             if r.note then self:text(r.note, x, y + px(103), 30, { color = self.GREY, width = W - M - x }) end
             if r.go then self:hit(0, y, W, h, "do", r.go) end
-            if r.steps then r.strip = y + px(48); self:steps(x, y + px(98), W - M - x, r.steps(), i) end
+            if r.flip then -- its name and its picture are the switch
+                self:switch(right - px(96), y + px(46), r.steps() > 0)
+                self:hit(0, y, W, px(72), "flip", r)
+                self:hit(0, y, M + px(66), h, "flip", r)
+            end
+            if r.steps then r.strip = y; self:steps(x, y + px(98), W - M - x, r.steps(), i) end
             if r.pick then self:chips(x, y + px(88), W - M - x, r.pick, r.now, i) end
             if r.bar then
                 local long = W - M - x
@@ -62,10 +67,11 @@ end
 function Rows:tapped(what, arg)
     if what == "do" then arg(self)
     elseif what == "turn" then self.from = arg; self:refresh()
+    elseif what == "flip" then require("tindle/light").flip(arg.flip); self:refresh(0, arg.strip, self.W, px(148))
     elseif type(what) == "number" and self.shown[what] then
         local r = self.shown[what]
         r.set(arg, self)
-        if r.steps then self:refresh(0, r.strip, self.W, px(100)) -- only its own strip of blocks
+        if r.steps then self:refresh(0, r.strip, self.W, px(148)) -- only its own strip
         else self:refresh(0, px(262), self.W, self.H - Page.NAV - px(262)) end
     end
 end

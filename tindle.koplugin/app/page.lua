@@ -163,22 +163,21 @@ end
 
 -- Controls ---------------------------------------------------------------------------------
 
--- Ten blocks and the number, with one less and one more at the ends. Every tap asks for a whole
+-- Ten blocks, with one less and one more at the ends. Every tap asks for a whole
 -- level, and `what` is told which. Tapping the only filled block empties it.
 function Page:steps(x, y, w, at, what)
-    local gap, from, long = px(10), x + px(80), w - px(228)
+    local gap, from, long = px(10), x + px(80), w - px(160)
     local block = (long - 9 * gap) / 10
     for n = 1, 10 do
         local bx = from + (n - 1) * (block + gap)
         self:rect(bx, y - px(18), block, px(36), n <= at and self.SLATE or self.PALE, 9)
         self:hit(bx - gap / 2, y - px(50), block + gap, px(100), what, n == 1 and at == 1 and 0 or n)
     end
-    local plus = x + w - px(100)
+    local plus = x + w - px(24)
     self:icon("i-minus", x + px(24), y, 40, 0x55)
     self:icon("i-plus", plus, y, 40, 0x55)
-    self:text(tostring(at), x + w, y + px(11), 32, { align = "right", color = self.GREY })
     self:hit(x - px(20), y - px(50), px(95), px(100), what, math.max(0, at - 1))
-    self:hit(plus - px(43), y - px(50), x + w - plus + px(63), px(100), what, math.min(10, at + 1))
+    self:hit(plus - px(43), y - px(50), px(43) + px(44), px(100), what, math.min(10, at + 1))
 end
 
 function Page:switch(x, y, yes)

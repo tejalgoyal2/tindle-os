@@ -14,6 +14,11 @@ local function read(file)
 end
 local function kb(text, name) local n = tonumber(text:match(name .. ":%s+(%d+)")); return n and n * 1024 end
 
+-- What this version is called. The number it's counted by is only for updates.
+function Facts.version()
+    local on = require("tindle/on")
+    return read(on.dir .. "/version"):match("^[%w%.]+") or tostring(on.n)
+end
 -- Bytes: all of it, what's free, and what KOReader itself holds.
 function Facts.memory()
     local all = read("/proc/meminfo")
@@ -58,6 +63,7 @@ function Facts.device()
     try("battery", function() return power():getCapacity() end)
     try("charging", function() return power():isCharging() and true or false end)
     out.days, out.hours = now.days, now.hours
+    try("since", function() return tonumber(require("tindle/store").file:readSetting("power_since")) end)
     local got, free, size = pcall(Facts.disk)
     if got then out.free, out.size = free, size end
     local read_it, ram, ramfree, own = pcall(Facts.memory)
@@ -68,6 +74,7 @@ function Facts.device()
     try("night", function() return require("tindle/light").night() and true or false end)
     try("up", Facts.up)
     try("model", function() local m = device().model; return m and tostring(m):sub(1, 40) end)
+    try("version", Facts.version)
     try("reader", function() return tostring(require("version"):getShortVersion()):sub(1, 40) end)
     try("lean", function() return require("tindle/lean").count() end)
     try("have", function()

@@ -8,7 +8,6 @@ local Looks = require("tindle/looks")
 local Power = require("tindle/power")
 local Rows = require("tindle/rows")
 local Sync = require("tindle/sync")
-local on = require("tindle/on")
 local _ = require("gettext")
 local px = Rows.px
 
@@ -57,8 +56,8 @@ end
 
 function More:rows()
     local list = {}
-    if Light.has() then list[#list + 1] = { icon = "i-light", text = _("Light"), steps = Light.get, set = Light.set } end
-    if Light.warms() then list[#list + 1] = { icon = "i-warm", text = _("Warmth"), steps = Light.warmth, set = Light.setWarmth } end
+    if Light.has() then list[#list + 1] = { icon = "i-light", text = _("Light"), steps = Light.get, set = Light.set, flip = "light" } end
+    if Light.warms() then list[#list + 1] = { icon = "i-warm", text = _("Warmth"), steps = Light.warmth, set = Light.setWarmth, flip = "warmth" } end
     return list
 end
 
@@ -73,7 +72,7 @@ function More:compose()
         { "i-list", _("Pages"), _("Choose what's here"), open("features") },
         { "i-wifi", _("Connection"), Sync.paired() and (status and _("Synced") .. " " .. status or _("Connected")) or _("No website yet"), open("wireless") },
         { "i-disk", _("Storage"), room and Library.big(room) .. " " .. _("free") or _("What takes up room"), open("storage") },
-        { "i-chip", _("System"), _("Version") .. " " .. on.n .. (battery.days and ", " .. math.max(1, math.floor(battery.days + 0.5)) .. " " .. _("days left") or ""), open("system") },
+        { "i-chip", _("System"), _("Version") .. " " .. Facts.version() .. (battery.days and ", " .. math.max(1, math.floor(battery.days + 0.5)) .. " " .. _("days left") or ""), open("system") },
         { "i-power", _("Close or restart"), _("Also KOReader's files"), open("power") },
     }
     local gap = px(16)

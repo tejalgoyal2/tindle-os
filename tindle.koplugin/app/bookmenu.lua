@@ -1,29 +1,34 @@
 --[[
-What comes up when you tap the top or the bottom of a page. First only the reading bar: where you are, a
-way through the book, and a way out. Everything else is behind More: the light, how the page looks, and
-a few tools. It takes the place of KOReader's menus and of its status line.
+What comes up when you tap the top or the bottom of a page: where you are, single pages and whole chapters
+back and forth, the light, and a way out. How the page looks and a few tools are behind More. It takes the
+place of KOReader's menus and of its status line.
 ]]
 local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 local Library = require("tindle/library")
 local Light = require("tindle/light")
 local Page = require("tindle/page")
+local Picture = require("tindle/picture")
+local Prefs = require("tindle/prefs")
+local Room = require("tindle/room")
 local Safe = require("tindle/safe")
 local Scene = require("tindle/scene")
 local Store = require("tindle/store")
+local Zoom = require("tindle/zoom")
 local _ = require("gettext")
 local px = Page.px
 
 local BookMenu = Page:extend{ ui = nil, whole = false }
-local BAR, ROW = px(374), px(100)
+local ROW = px(100)
 local INKS = { 1, 1.3, 1.6, 2, 2.6, 3.4 } -- how much darker a pale scan is drawn
 
 function BookMenu:init()
     self.flows = self.ui.rolling ~= nil
     local item = Library.find(self.ui.document.file)
     self.manga = item and item.shelf == "manga" and item or nil
-    local rows = (Light.has() and 1 or 0) + (Light.warms() and 1 or 0) + (self.flows and 2 or self.manga and 3 or 2)
-    self.tall = self.whole and BAR + rows * ROW + px(250) or BAR
+    self.bar_high = px(374) + (Light.has() and ROW or 0) + (self.manga and px(104) or 0)
+    local rows = (Light.warms() and 1 or 0) + (self.flows and 2 or self.manga and 4 or 2)
+    self.tall = self.whole and self.bar_high + rows * ROW + px(250) or self.bar_high
     Page.init(self)
 end
 
@@ -44,11 +49,12 @@ function BookMenu:bar()
     local now, pages = Safe.call("page", function() return ui:getCurrentPage() end) or 1, Safe.call("pages", function() return ui.document:getPageCount() end) or 1
     local title = self.manga and self.manga.series .. (self.manga.label and ", " .. require("tindle/series").called(self.manga) or "") or ui.doc_props and ui.doc_props.display_title or ""
     self:text(self.manga and title or title:match("^(.-):%s") or title, W / 2, px(90), 40, { face = "display", width = W - 2 * M, align = "center" })
-    -- The way through the book, with somebody walking it.
+    -- The way through the book, with somebody walking it. An arrow is one page, for a book from right to
+    -- left too: whatever side you tap on the page itself.
     local y, from, long = px(178), M + px(84), W - 2 * M - px(168)
     local along, back = pages > 1 and (now - 1) / (pages - 1) or 0, self:backwards()
-    self:icon("i-left", M + px(20), y, 46, 0x44); self:hit(0, y - px(46), px(110), px(92), "chapter", back and 1 or -1)
-    self:icon("i-right", W - M - px(20), y, 46, 0x44); self:hit(W - px(110), y - px(46), px(110), px(92), "chapter", back and -1 or 1)
+    self:icon("i-left", M + px(20), y, 46, 0x44); self:hit(0, y - px(46), px(110), px(92), "leaf", back and 1 or -1)
+    self:icon("i-right", W - M - px(20), y, 46, 0x44); self:hit(W - px(110), y - px(46), px(110), px(92), "leaf", back and -1 or 1)
     self:rect(from, y - px(5), long, px(10), self.PALE, 5)
     local at, far = from + long * (back and 1 - along or along), math.max(px(10), long * along)
     self:rect(back and from + long - far or from, y - px(5), far, px(10), self.SLATE, 5)
@@ -58,12 +64,40 @@ function BookMenu:bar()
     local time = left(ui, rest)
     self:text(_("Page") .. " " .. now .. " " .. _("of") .. " " .. pages, from, y + px(58), 32, { color = self.GREY })
     self:text(rest < 1 and _("Last page") or rest .. " " .. _("left") .. (time and ", " .. _("about") .. " " .. time or ""), from + long, y + px(58), 32, { color = self.GREY, align = "right" })
-    -- A way out, a way around, and everything else.
-    local gap, by = px(16), px(264)
-    local w = (W - 2 * M - 2 * gap) / 3
-    self:button(_("Tindle"), M, by, w, px(88), "home", nil, true, "i-home")
-    self:button(self.manga and _("Chapters") or _("Contents"), M + w + gap, by, w, px(88), self.manga and "series" or "event", "ShowToc", false, "i-list")
-    self:button(self.whole and _("Less") or _("More"), M + 2 * (w + gap), by, w, px(88), "whole", nil, false, self.whole and "i-minus" or "i-more")
+    y = px(256)
+    if Light.has() then self:lamp(y, _("Light"), "i-light", Light.get(), "light"); y = y + ROW end
+    -- The chapters on either side, by name, so nobody leaves this one by accident.
+    if self.manga then
+        local wide = (W - 2 * M - px(16)) / 2
+        for side = 0, 1 do
+            local by = (side == 0) == back and 1 or -1
+            local other, x = self.app:sides()[by], M + side * (wide + px(16))
+            if other then
+                self:rect(x, y, wide, px(88), self.MIST, 28)
+                self:icon(side == 0 and "i-left" or "i-right", side == 0 and x + px(40) or x + wide - px(40), y + px(44), 38, 0x33)
+                self:text(require("tindle/series").called(other), x + wide / 2, y + px(58), 38, { align = "center", width = wide - px(140) })
+                self:hit(x, y, wide, px(88), "chapter", by)
+            else self:text(by > 0 and _("No newer chapter") or _("No older chapter"), x + wide / 2, y + px(58), 34, { align = "center", color = self.GREY, width = wide }) end
+        end
+        y = y + px(104)
+    end
+    -- A way out, a way around, a closer look, and everything else.
+    local keys = { { _("Home"), "home", nil, "i-home" }, { self.manga and _("Chapters") or _("Contents"), self.manga and "series" or "event", "ShowToc", "i-list" } }
+    if Zoom.can(ui) then keys[#keys + 1] = { _("Zoom"), "zoomin", nil, "i-search" } end
+    keys[#keys + 1] = { self.whole and _("Less") or _("More"), "whole", nil, self.whole and "i-minus" or "i-more" }
+    local gap = px(14)
+    local w = (W - 2 * M - (#keys - 1) * gap) / #keys
+    for i, k in ipairs(keys) do self:button(k[1], M + (i - 1) * (w + gap), y + px(8), w, px(88), k[2], k[3], i == 1, k[4]) end
+end
+
+-- The light or its warmth: ten blocks, and its own name to switch it off and on again.
+function BookMenu:lamp(y, name, icon, at, what)
+    local x = self.M + px(196)
+    self.strip[what] = y - px(6)
+    self:icon(icon, self.M + px(20), y + px(38), 42, at > 0 and 0x22 or 0xAA)
+    self:text(name, self.M + px(52), y + px(50), 34, { color = at == 0 and self.GREY, width = px(140) })
+    self:steps(x, y + px(38), self.W - self.M - x, at, what)
+    self:hit(0, y - px(12), self.M + px(186), ROW, "flip", what)
 end
 
 function BookMenu:compose()
@@ -71,10 +105,9 @@ function BookMenu:compose()
     self.strip = {}
     self:bar()
     if not self.whole then return end
-    local y, c, x = BAR + px(6), ui.document.configurable or {}, M + px(170)
-    local function label(text) self:text(text, M, y + px(50), 34, { color = self.GREY, width = px(156) }) end
-    if Light.has() then label(_("Light")); self.strip.light = y - px(6); self:steps(x, y + px(38), W - M - x, Light.get(), "light"); y = y + ROW end
-    if Light.warms() then label(_("Warmth")); self.strip.warmth = y - px(6); self:steps(x, y + px(38), W - M - x, Light.warmth(), "warmth"); y = y + ROW end
+    local y, c, x = self.bar_high + px(6), ui.document.configurable or {}, M + px(196)
+    local function label(text) self:text(text, M, y + px(50), 34, { color = self.GREY, width = px(180) }) end
+    if Light.warms() then self:lamp(y, _("Warmth"), "i-warm", Light.warmth(), "warmth"); y = y + ROW end
     if self.flows then
         local second = M + px(640)
         label(_("Text"))
@@ -96,14 +129,18 @@ function BookMenu:compose()
         self:chips(x, y + px(2), W - M - x, list, ink, "ink")
         y = y + ROW
         if self.manga then
+            label(_("Letters"))
+            local _ink, crisp = Picture.choice(self.manga.series)
+            self:chips(x, y + px(2), W - M - x, { { _("As drawn"), 0 }, { _("Crisp"), 1 }, { _("Bold"), 2 } }, crisp, "crisp")
+            y = y + ROW
             label(_("Turns"))
             self:chips(x, y + px(2), W - M - x, { { _("Right to left"), true }, { _("Left to right"), false } }, ui.view and ui.view.inverse_reading_order == true, "way")
             y = y + ROW
         end
     end
     local marked = ui.bookmark and Safe.call("the bookmark", function() return ui.view.dogear_visible end)
-    local tools = { self.flows and { "i-search", _("Find"), "ShowFulltextSearchInput" } or { "i-refresh", _("Clean screen"), "clean" }, { "i-mark", marked and _("Unmark") or _("Mark page"), "ToggleBookmark" },
-        { "i-pencil", _("My marks"), "ShowBookmark" }, { "i-night", _("Dark"), "ToggleNightMode" } }
+    local tools = { self.flows and { "i-search", _("Find"), "ShowFulltextSearchInput" } or { "i-refresh", _("Clean screen"), "clean" }, { "i-mark", marked and _("Remove bookmark") or _("Bookmark"), "ToggleBookmark" },
+        { "i-list", _("Bookmarks"), "ShowBookmark" }, { "i-night", _("Dark"), "ToggleNightMode" } }
     local w = (W - 2 * M) / #tools
     for i, t in ipairs(tools) do
         local tx = M + (i - 0.5) * w
@@ -144,7 +181,10 @@ function BookMenu:keep(name, value)
     for k, v in pairs(Store.settings["way:" .. self.manga.series] or {}) do way[k] = v end
     way[name] = value
     Store.put("s", "way:" .. self.manga.series, way)
+    if name == "ink" or name == "crisp" then Prefs.share("manga", name, value) end -- what other series start with
     Store.save()
+    Room.forget() -- the next chapter's first page was made the old way
+    self.app.made = nil
 end
 
 function BookMenu:tapped(what, arg, ges)
@@ -164,25 +204,25 @@ function BookMenu:tapped(what, arg, ges)
     elseif what == "event" then
         if arg ~= "ToggleBookmark" and arg ~= "ToggleNightMode" then self:shut() end
         self:send(arg)
+    elseif what == "leaf" then
+        local to = (ui:getCurrentPage() or 1) + arg
+        if to >= 1 and to <= ui.document:getPageCount() then self:send("GotoPage", to) end
+    elseif what == "zoomin" then
+        self:shut()
+        UIManager:show(Zoom:new{ app = self.app, ui = ui })
+        return
+    elseif what == "flip" then Light.flip(arg); what = arg
     elseif what == "goto" then
         self.app.jumped = true
         if ui.link then ui.link:addCurrentLocationToStack() end
         local along = (ges.pos.x - arg.from) / arg.long * arg.max
         if arg.back then along = arg.max - along end
         self:send("GotoPage", 1 + math.max(0, math.min(arg.max, math.floor(along + 0.5))))
-    elseif what == "chapter" and self.manga then
-        local other = Library.beside(ui.document.file, arg)
-        if not other then
-            UIManager:show(require("ui/widget/infomessage"):new{ text = arg > 0 and _("This is the last chapter here.") or _("This is the first chapter here."), timeout = 2 })
-            return
-        end
-        self:shut()
-        self.app:switchTo(other)
-        return
     elseif what == "chapter" then
-        local now = ui:getCurrentPage()
-        local to = ui.toc and (arg > 0 and ui.toc:getNextChapter(now) or arg < 0 and ui.toc:getPreviousChapter(now))
-        if to then self:send("GotoPage", to) end
+        local other = self.app:sides()[arg]
+        self:shut()
+        if other then self.app:switchTo(other) end
+        return
     elseif what == "size" then self:send("SetFontSize", math.max(12, math.min(60, (c.font_size or 22) + arg)))
     elseif what == "lines" then self:send("SetLineSpace", math.max(70, math.min(160, (c.line_spacing or 100) + arg * 5)))
     elseif what == "margins" then
@@ -199,6 +239,10 @@ function BookMenu:tapped(what, arg, ges)
         c.contrast = arg
         self:send("GammaUpdate", arg, true)
         self:keep("ink", arg)
+    elseif what == "crisp" then
+        self:keep("crisp", arg)
+        Picture.put(ui.document, arg)
+        UIManager:setDirty(ui.dialog or ui, "partial")
     elseif what == "way" then
         if arg == (ui.view.inverse_reading_order == true) then return end
         self:send("ToggleReadingOrder")

@@ -36,6 +36,14 @@ function Light.set(level)
 end
 function Light.warmth() return math.floor(((power().frontlightWarmth and power():frontlightWarmth()) or 0) / 10 + 0.5) end -- in tenths
 function Light.setWarmth(v) power():setWarmth(v * 10) end
+-- Off, and on again the way it was.
+function Light.flip(what)
+    local Store, warm = require("tindle/store"), what == "warmth"
+    local now, key = warm and Light.warmth() or not warm and Light.get() or 0, "was_" .. what
+    local set = warm and Light.setWarmth or Light.set
+    if now > 0 then Store.keep(key, now); set(0)
+    else set(math.max(1, math.min(10, tonumber(Store.file:readSetting(key)) or 4))) end
+end
 function Light.night() return G_reader_settings:isTrue("night_mode") end
 function Light.toggleNight() UIManager:broadcastEvent(Event:new("ToggleNightMode")) end
 
