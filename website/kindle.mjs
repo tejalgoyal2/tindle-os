@@ -8,7 +8,7 @@ const app = new URL("../tindle.koplugin/app/", import.meta.url);
 const NOT = new Set(["guard", "link", "sync", "live", "harvest"]);
 const names = readdirSync(app).filter((f) => f.endsWith(".lua") && !NOT.has(f.slice(0, -4)));
 const code = names.map((f) => `${JSON.stringify(f.slice(0, -4))}: ${translate(readFileSync(new URL(f, app), "latin1"), f)}`);
-const files = Object.fromEntries(["art/grain", ...readdirSync(new URL("data/", app)).map((f) => "data/" + f)].map((f) => [f, readFileSync(new URL(f, app), "latin1")]));
+const files = Object.fromEntries(["version", "art/grain", ...readdirSync(new URL("data/", app)).map((f) => "data/" + f)].map((f) => [f, readFileSync(new URL(f, app), "latin1")]));
 // Firefox only draws a picture that says how big it is.
 export const sized = (svg) => svg.replace(/<svg(?![^>]*\swidth=)([^>]*viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)")/, '<svg width="$2" height="$3"$1');
 const art = Object.fromEntries(readdirSync(new URL("art/", app)).filter((f) => f.endsWith(".svg")).map((f) => [f.slice(0, -4), sized(readFileSync(new URL("art/" + f, app), "utf8")).replace(/\s*\n\s*/g, " ")]));

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8788 --host localhost:8788",
+    "tested": "python3 ../dev/test/clash.py && node kindle.mjs && npm run check && node pack.mjs tested",
     "check": "node test/lua.test.mjs && node test/parts.test.mjs && node test/kindle.test.mjs",
     "test": "npm run check && node test/api.test.mjs",
     "predeploy": "node pack.mjs && npm run check",

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { demo } from "../public/kindle/demo.js";
 import { Bitmap, koreader } from "../public/kindle/koreader.js";
-import { Ptr, clock, toLua } from "../public/kindle/lua.js";
+import { Host, Multi, Ptr, clock, first, get, toLua } from "../public/kindle/lua.js";
 import { code, files, lookCode, looks } from "../public/kindle/tindle.js";
 
 // On the Kindle, Tindle draws straight into memory, and one step outside a picture can bring everything
@@ -44,6 +44,53 @@ for (const what of ["calendar", "reading", "screen", "features", "wireless", "st
 k.change((kinds) => kinds.raw("t").put("new", toLua({ id: "new", text: "From the website", kind: "todo", day: new Date().toISOString().slice(0, 10), at: 1 }))); step(300); fine("a change from outside");
 k.go("shelves"); k.syncNow(); step(6000); fine("a sync");
 
+// Inside a manga: looking closer, the bar, and back to the very same page.
+const top = () => k.UI.getTopmostVisibleWidget(), is = (name) => assert.ok(k.page()?.it?.raw?.(name) !== undefined, "expected " + name), press = (what, arg) => { const h = [...get(k.page().it, "hits").a].reverse().find((x) => get(x, "what") === what && (arg === undefined || get(x, "arg") === arg)); assert.ok(h, "nothing to tap: " + what); k.gesture("tap", get(h, "x") + get(h, "w") / 2, get(h, "y") + get(h, "h") / 2 + (get(k.page().it, "lift") ?? 0)); step(400); fine(what); };
+const mangas = [...k.files.keys()].filter((f) => f.endsWith(".cbz")).sort(); assert.ok(mangas.length > 1, "there is manga to read");
+k.go("home"); step(300); k.open(mangas[0]); step(4000); fine("a manga"); const reading = top(); const page = () => reading.getCurrentPage(); assert.equal(k.page(), undefined, "only the book");
+k.gesture("hold", W * 0.8, H * 0.7); step(300); fine("looking closer"); is("mapw");
+k.gesture("hold_pan", W * 0.6, H * 0.6, undefined, { start_pos: { x: W * 0.8, y: H * 0.7 }, relative: { x: -W * 0.2, y: -H * 0.1 } }); k.gesture("hold_release", W * 0.6, H * 0.6); step(300);
+const spot = () => { const s = get(k.page().it, "now"); return [get(s, "x"), get(s, "y")]; }, map = () => { const m = get(k.page().it, "map"); return [get(m, "x"), get(m, "y")]; };
+{ const [mx, my] = map(), was = spot(); k.gesture("pan", mx + 20, my + 20, undefined, { start_pos: { x: mx + 60, y: my + 60 }, relative: { x: -40, y: -40 } }); k.gesture("pan_release", mx + 20, my + 20); step(300); assert.notDeepEqual(spot(), was, "the frame moves the view"); }
+for (const [x, y] of [[0, 0], [1, 1], [0, 1], [1, 0]]) { k.gesture("swipe", W / 2, H / 2, "west", { end_pos: { x: W / 2 + (x ? -2 : 2) * W, y: H / 2 + (y ? -2 : 2) * H } }); step(300); fine("a corner"); const [sx, sy] = spot(); assert.ok(sx > 0 && sx < 1 && sy > 0 && sy < 1 && sx > 0.5 === !!x && sy > 0.5 === !!y, "to the corner, not over the edge"); }
+press("step", 1); press("step", 1); press("step", -1); press("map"); k.gesture("tap", W / 2, H / 3); step(300); k.gesture("tap", W / 2, H / 3); step(300); fine("the map comes and goes"); press("close"); assert.equal(top(), reading, "closing is the book again");
+const bar = () => { k.gesture("tap", W / 2, H * 0.95); step(400); fine("the reading bar"); };
+bar(); press("leaf", 1); assert.equal(page(), 2, "the arrow is one page"); press("leaf", -1); press("leaf", 1); press("light", 6); press("flip", "light"); press("flip", "light"); press("whole"); for (const [w, a] of [["flip", "warmth"], ["zoom", "pagewidth"], ["zoom", "page"], ["ink", 2], ["crisp", 2], ["crisp", 1], ["way", false], ["way", true]]) press(w, a);
+press("series"); assert.equal(k.page().place, "shelves", "all its chapters"); press("back"); assert.equal(top(), reading, "back is the same book"); assert.equal(page(), 2, "and the same page");
+bar(); press("series"); press("read"); assert.equal(top(), reading, "so is its big button"); bar(); press("series"); press("go", "home"); step(1500); fine("home from there"); assert.equal(k.page().place, "home", "the bottom row leaves the book");
+k.open(mangas[0]); step(4000); bar(); press("chapter", 1); step(1500); fine("the next chapter"); assert.notEqual(top(), reading); assert.equal(k.page(), undefined, "straight into it"); bar(); press("home"); step(1500); fine("home");
+// How pages are drawn, with a pretend store of pages: crisp once, kept under a name of their own, dot for
+// dot when they fit, and the next chapter's first page on the screen before KOReader opens it.
+{
+  const G = k.G, need = (n) => G.require(n), call = (t, n, ...a) => { const r = get(t, n)(...a); return r?.a ?? r; }, loaded = G.package.loaded, one = (v) => (Array.isArray(v) ? v[0] : v);
+  const Picture = need("tindle/picture"), Room = need("tindle/room"), kept = new Map(), disk = new Map(); let drawn = 0;
+  for (const [zoom, want] of [[1272 / 948, 4 / 3], [1272 / 1264, 1], [1272 / 954, 4 / 3], [1.2, 1.2], [0.99, 0.99], [2, 2]]) assert.equal(one(call(Picture, "snap", zoom)), want, "dot for dot, " + zoom);
+  const page = () => { const bb = new Bitmap(W, H); bb.d.fill(255); for (let y = 10; y < H - 10; y++) { bb.d[y * W + 30] = 120; for (let x = 100; x < 140; x++) bb.d[y * W + x] = (x + y) % 2 ? 136 : 153; } return bb; };
+  const store = new Host({ size: 1e6, check: (_, key) => kept.get(key) ?? disk.get(key), clear: () => kept.clear(), refreshSnapshot() {}, serialize: () => { for (const [n, t] of kept) disk.set(n, t); }, cache: new Host({ resize_bytes() {}, used_size: () => 0 }) });
+  loaded.put("document/doccache", store); loaded.put("document/tilecacheitem", new Host({}));
+  const render = (doc, n, rect, zoom, turn, gamma, sat) => { const name = first(get(doc, "getFullPageHash")(doc, n, zoom, turn, gamma, sat)); if (!kept.has(name)) { drawn++; kept.set(name, toLua({})); kept.get(name).put("bb", page()); } return kept.get(name); };
+  const was = need("document/document"); loaded.put("document/document", new Host({ renderPage: render }));
+  const paper = () => toLua({}); const doc = paper(); doc.put("getFullPageHash", (_d, n, zoom, _t, gamma) => `p${n}|${zoom}|${gamma}`); doc.put("renderPage", render);
+  assert.equal(one(call(Picture, "put", doc, 1)), true); assert.equal(one(call(Picture, "put", doc, 1)), true, "twice is once");
+  const draw = () => first(get(doc, "renderPage")(doc, 1, undefined, 1, 0, 2, 1)), bb = get(draw(), "bb"), line = bb.d[50 * W + 30], grey = [...bb.d.slice(50 * W + 105, 50 * W + 111)];
+  assert.ok(line < 100, "a thin line gets darker: " + line); assert.ok(grey.every((v) => v === 136 || v === 153), "a grey made of dots stays as it was: " + grey);
+  const again = get(draw(), "bb"); assert.equal(again.d[50 * W + 30], line, "never twice"); assert.equal(drawn, 1);
+  call(Picture, "put", doc, 0); assert.equal(get(draw(), "bb").d[50 * W + 30], 120, "as drawn"); call(Picture, "put", doc, 2); assert.ok(get(draw(), "bb").d[50 * W + 30] <= line, "bold");
+  // The next chapter.
+  const jobs = need("ffi/util"), run = jobs.runInSubProcess; let said = ""; jobs.runInSubProcess = (f) => { f(1, 5); return new Multi([new Host({ done: true }), 6]); }; jobs.writeToFD = (_fd, text) => { said = text; }; jobs.readAllFromFD = () => said;
+  const next = paper(); for (const n of ["getFullPageHash", "renderPage"]) next.put(n, n === "renderPage" ? render : (_d, p, zoom, _t, gamma) => `next${p}|${zoom}|${gamma}`);
+  next.put("getPageCount", () => 20); next.put("getNativePageDimensions", () => toLua({ w: W, h: H })); next.put("close", () => {});
+  loaded.put("document/documentregistry", new Host({ openDocument: () => next }));
+  const ui = toLua({ view: { state: { gamma: 2, saturation: 1 } }, zooming: { zoom_mode: "page", dimen: { w: W, h: H } }, document: { file: mangas[0], render_mode: 0 } });
+  call(Room, "ahead", ui, mangas[1], 1, () => {}); step(3000); fine("getting the next chapter ready"); assert.match(said, /^1 20 next1\|1\|2\|t1$/, "it says which page: " + said);
+  k.screen.d.fill(9); let shows = 0; need("device").screen.refreshPartial = () => { shows++; };
+  assert.equal(one(call(Room, "show", ui, mangas[0])), false, "not for another chapter"); call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1, () => {}); step(3000);
+  assert.equal(one(call(Room, "show", ui, mangas[1])), true, "its first page is up"); assert.equal(shows, 1); assert.ok(k.screen.d[50 * W + 30] < 100 && k.screen.d[50 * W + 50] === 255, "that very page");
+  assert.equal(one(call(Room, "show", ui, mangas[1])), false, "once"); call(Room, "forget"); jobs.runInSubProcess = run; loaded.put("document/document", was); loaded.put("document/doccache", undefined); fine("drawing pages");
+}
+// The desk clock, all ways round, and leaving it from each.
+for (let side = 0; side < 4; side++) { k.go("desk"); step(130000); fine("the desk clock, " + side); k.gesture("tap", side % 3 === 0 ? W - 20 : side === 1 ? 20 : W - 20, side % 3 === 0 ? 20 : side === 1 ? 20 : H - 20); step(300); assert.equal(get(k.page().it, "side"), (side + 1) % 3, "it turned"); fine("turned"); k.gesture("tap", W / 2, H / 2); step(300); assert.equal(k.page().place, "more", "and out"); }
+
 let seed = Number(process.env.SEED ?? 7); const roll = () => (seed = (seed * 48271) % 2147483647) / 2147483647, seen = new Set(), until = Date.now() + 1000 * Number(process.env.SECONDS ?? 12);
 let taps = 0;
 for (; Date.now() < until || taps < 300; taps++) {
@@ -51,7 +98,7 @@ for (; Date.now() < until || taps < 300; taps++) {
   else {
     const hits = k.hits(), h = hits[Math.floor(roll() * hits.length)], r = roll();
     const [x, y] = h && r < 0.75 ? [h.x + roll() * h.w, h.y + roll() * h.h] : [roll() * W, roll() * H];
-    if (r < 0.86) k.gesture("tap", x, y); else if (r < 0.92) k.gesture("hold", x, y); else if (r < 0.985) k.gesture("swipe", x, y, ["north", "south", "east", "west"][Math.floor(roll() * 4)]); else if (r < 0.993) k.sleep(); else k.look(looks[Math.floor(roll() * looks.length)].id);
+    if (r < 0.86) k.gesture("tap", x, y); else if (r < 0.88) { const e = { x: roll() * W, y: roll() * H }; k.gesture("pan", e.x, e.y, undefined, { start_pos: { x, y }, relative: { x: e.x - x, y: e.y - y } }); if (roll() < 0.8) k.gesture("pan_release", e.x, e.y); } else if (r < 0.89) k.gesture(roll() < 0.5 ? "spread" : "pinch", x, y); else if (r < 0.92) k.gesture("hold", x, y); else if (r < 0.985) k.gesture("swipe", x, y, ["north", "south", "east", "west"][Math.floor(roll() * 4)]); else if (r < 0.993) k.sleep(); else k.look(looks[Math.floor(roll() * looks.length)].id);
   }
   step(60 + roll() * 900); const p = k.page()?.place; if (p) seen.add(p); fine(`robot, tap ${taps}, on ${p}`);
 }

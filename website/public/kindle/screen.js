@@ -111,7 +111,7 @@ export async function kindle(box, { settings, files = {}, covers, book, sync, si
   const machine = koreader({
     W, H, battery, build, code, lookCode, site, synced, sync, book, settings, draw: pens(covers),
     files: new Map([...Object.entries(own).map(([k, v]) => ["/tindle/app/" + k, { data: v, at: 1 }]), ...Object.entries(files)]),
-    later: (f, ms) => setTimeout(f, ms), never: clearTimeout,
+    later: (f, ms) => setTimeout(f, ms), never: (t) => clearTimeout(t),
     show: (bb, f) => { if (hush) return; if (still) { if (night !== f.night) { night = f.night; tones(); } lay(bb.d, all); before.set(bb.d); changed?.(); return; } line.push({ ...f, d: bb.d.slice() }); if (line.length > 6) line.splice(0, line.length - 6); if (!busy) play(); changed?.(); },
     light: (l, w) => { light = l; warm = w; tones(); lay(before, all); },
     dialog, restart: () => { machine.start(); }, say: () => { const away = dialog({ text: "On a real Kindle this closes Tindle OS and shows the Kindle's own screen. Here, there's nowhere else to go.", buttons: [] }, () => { away(); machine.start(); }); },

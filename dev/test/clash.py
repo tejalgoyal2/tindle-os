@@ -4,7 +4,7 @@ import os
 A=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../tindle.koplugin/app/')
 page=open(A+'page.lua').read()
 meth=set(re.findall(r'function Page[:.](\w+)',page)); field=set(re.findall(r'self\.(\w+)\s*(?:,[^=\n]*)?=[^=]',page))|{'app','place','lift','tall','deep','bb','hits','W','H','M','dimen','broken','SKY'}
-over={'setup','compose','tapped','held','swiped','back','init','onTap','onSwipe','onCloseWidget','refreshStatus','cover','band','onHold'}
+over={'setup','compose','tapped','held','swiped','back','init','onTap','onSwipe','onCloseWidget','refreshStatus','cover','band','onHold','onShow','shut','draw','paintTo','refresh'}
 bad=0
 for f in sorted(glob.glob(A+'*.lua')):
     s=open(f).read(); m=re.search(r'local (\w+) = (?:Page|Rows):extend',s)

@@ -12,7 +12,8 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 
 - **Today:** the month in a look you choose, with your to-dos and habits.
 - **Library:** your books drawn as a bookcase, with tags. Manga stand as boxes, covers or numbered spines, and open as a list, covers or numbers.
-- **In a book:** a thin line that shows how far you are, and a reading bar with a way through the book. Text, light and marks are under More. Only one chapter stays in memory.
+- **In a book:** a thin line that shows how far you are, and a reading bar with single pages, chapters and the light. Text, bookmarks and the rest are under More. Only one chapter stays in memory.
+- **Manga:** hold a page to look closer, with a small map of the page. The next chapter is there without a loading note. Pages made for the screen are shown dot for dot, and thin letters can be made crisp or bold.
 - **Habits:** a year of small squares. Some habits, like reading, tick themselves.
 - **Words:** 126 everyday words with how to say them, and 23 sound lessons.
 - **Sudoku:** puzzles made on the Kindle, hints that explain themselves, and a puzzle for each day.
@@ -68,7 +69,9 @@ npm run check
 
 `npm test` also checks the server, on a local copy of the site. For that, first put a line `PASSWORD=` followed by 12 characters or more in `website/.dev.vars`.
 
-Kindle app, in real KOReader inside Docker:
+After changing the Kindle app, run `npm run tested`. It runs the Kindle's code in Node with a robot tapping around, and lets `pack.mjs` give it the next number.
+
+There are also tools for real KOReader inside Docker, if you want them:
 
 ```sh
 docker build -t tindle-ko dev

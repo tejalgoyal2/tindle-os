@@ -49,7 +49,7 @@ After that, tap **Sync** under **More** to swap changes, fetch books and get any
 
 The Kindle app travels inside your website. To send a new version, get the newer code (or change it yourself) and run `npm run deploy` in `website`. The Kindle offers it at the next Sync. It checks every file before changing over, and if the new version can't start, the one before it comes back. The reason shows up on the website under Settings.
 
-Each version has a number, and the Kindle only takes one that is higher than its own.
+Each version has a name, in `app/version`, and a number that only counts updates. The Kindle only takes one with a higher number than its own.
 
 Updates never change `main.lua`, the small starter file. A change there has to be copied over USB.
 
@@ -92,14 +92,14 @@ To change the password of your online site, run `npx wrangler secret put PASSWOR
 
 - `tindle.koplugin/main.lua` is the starter. Keep it small, because updates never touch it. Everything else is in `app/`.
 - Nothing here may take KOReader down. Timers go through `app/safe.lua`, pages are guarded in `app/page.lua`, and `app/guard.lua` catches errors in KOReader itself, brings Tindle OS back when nothing is left on screen, and restarts after a storm of errors.
-- Test the Kindle app with `dev/ko.sh test` (see the README). `pack.mjs` gives a changed app the next number and refuses code that has not passed, unless you say `anyway`.
+- Test the Kindle app with `npm run tested` in `website`, or in real KOReader with `dev/ko.sh test` (see the README). `pack.mjs` gives a changed app the next number and refuses code that has not passed, unless you say `anyway`.
 - `dev/monkey.sh SECONDS HOME [HOW MANY]` lets robots tap, swipe, sleep, wake and open books at random in copies of a test home. Run it before a big release.
 - Never write temporary files into KOReader's `cache` folder. It keeps a list of what is there and fails when a file disappears.
 - `website/src` is one Cloudflare Worker and one Durable Object that stores everything. No R2, no D1, no outside libraries.
 - `website/public/rules.js` and `names.js` follow the same rules as `app/store.lua` and `app/library.lua`. Change both sides together.
 - The hills come from the Kindle's own Lua everywhere. `kindle.mjs` translates it, `public/kindle/` runs it (`koreader.js` stands in for KOReader), and `public/valley.js` puts the colour in. `website/test/hills.json` holds both sides to the same lines.
 - A look is a folder in `looks/` with a `look.lua` and its drawings, and a line in `looks/looks.json`. `sea` is the shortest one to copy.
-- `website/version.json` holds the version number and which code last passed `dev/ko.sh test`.
+- `website/version.json` holds the update number and which code last passed the checks.
 - Drawings are in `app/art`, words and sounds in `app/data`. `pack.mjs` copies both to the website. `dev/noise.mjs` makes the grain.
 - Records have a letter: t things, m marks, e events, h highlights, w words, r reading days, b books, s settings. The newest change wins.
 - The guide is `website/public/guide.html`. Change it when a feature changes.

@@ -225,6 +225,10 @@ export function koreader(o) {
     logger: new Host({ dbg: nothing, info: nothing, warn: (...a) => console.warn("Tindle OS:", ...a), err: (...a) => { console.error("Tindle OS:", ...a); o.trouble?.(a.join(" ")); } }),
     json: new Host({ decode: (s) => { try { return toLua(JSON.parse(text(s))); } catch { throw new LuaError("not JSON"); } }, encode: (x) => bytes(JSON.stringify(fromLua(x))) }),
     util: new Host({ readFromFile: read, writeToFile: (d, p) => { write(p, d); return true; }, makePath: (p) => { folders.add(clean(p)); return true; }, fileExists: (p) => files.has(clean(p)), diskUsage: () => T({ total: 13.4e9, available: 10.1e9 }), getSafeFilename: (n) => n }),
+    // A piece of a page: `rect` says which, its scaled_rect how big.
+    "document/document": new Host({ renderPage: (doc, _n, rect) => { const from = doc.whole(), to = get(rect, "scaled_rect"), bb = new Bitmap(get(to, "w"), get(to, "h")), kx = get(rect, "w") / bb.w, ky = get(rect, "h") / bb.h;
+      for (let y = 0; y < bb.h; y++) for (let x = 0; x < bb.w; x++) bb.d[y * bb.w + x] = from.d[min(H - 1, floor(get(rect, "y") + y * ky)) * W + min(W - 1, floor(get(rect, "x") + x * kx))];
+      return new Host({ bb }); } }),
     "ffi/sha2": new Host({ md5 }), sort: new Host({ natsort_cmp: () => natural }), gettext: (s) => s,
     bit: new Host({ band: (...a) => a.reduce((x, y) => x & y), bor: (...a) => a.reduce((x, y) => x | y), bxor: (a, b) => a ^ b, bnot: (a) => ~a, lshift: (a, b) => a << b, rshift: (a, b) => a >>> b }),
     "document/credocument": new Host({ engineInit: () => new Host({ getFontFaces: () => new Table(["Noto Serif", "Palatino", "Baskerville", "Noto Sans"]) }) }),
@@ -287,10 +291,10 @@ export function koreader(o) {
     const turn = (n) => { if (n > (manga ? 3 : pages.length)) return ui.status.onEndOfBook(ui.status); page = max(1, n); fn(app, "onPageUpdate")(app); UI.setDirty(UI, ui, page % rate ? "partial" : "full"); };
     const say = (s) => UI.show(UI, new Dialog({ text: s, buttons: [] }));
     const ui = new Host({
-      document: new Host({ file, configurable: look, getPageCount: () => (manga ? 3 : pages.length) }), doc_props: new Host({ display_title: about.title ? bytes(about.title) : undefined, authors: about.by && bytes(about.by) }), font: new Host({ font_face: face }),
+      document: new Host({ file, configurable: look, getPageCount: () => (manga ? 3 : pages.length), ...(manga && { renderPage: nothing, getNativePageDimensions: () => T({ w: W, h: H }), whole: () => { const bb = new Bitmap(W, H); bb.d.fill(255); draw.manga?.(bb, page, about, letters, wide); return bb; } }) }), doc_props: new Host({ display_title: about.title ? bytes(about.title) : undefined, authors: about.by && bytes(about.by) }), font: new Host({ font_face: face }),
       toc: new Host({ getTocTitleByPage: () => about.chapter && bytes(about.chapter), getNextChapter: () => pages.length, getPreviousChapter: () => 1 }), getCurrentPage: () => page,
       menu: new Host({ registerToMainMenu: nothing, onShowMenu: manager.menu.onShowMenu, onTapShowMenu: nothing }), config: new Host({ onShowConfigMenu: nothing }), status: new Host({ onEndOfBook: nothing }),
-      view: new Host({ registerViewModule: (_, _name, m) => { m.put("ui", ui); extra.push(m); }, inverse_reading_order: manga && (() => { const it = first(get(G.require("tindle/library"), "find")(file)); return !it || !get(it, "series") || is(first(get(G.require("tindle/series"), "backwards")(get(it, "series")))); })() }), zooming: new Host({ zoom_mode: "page" }), dictionary: manager.dictionary,
+      view: new Host({ registerViewModule: (_, _name, m) => { m.put("ui", ui); extra.push(m); }, inverse_reading_order: manga && (() => { const it = first(get(G.require("tindle/library"), "find")(file)); return !it || !get(it, "series") || is(first(get(G.require("tindle/series"), "backwards")(get(it, "series")))); })() }), zooming: new Host({ zoom_mode: "page", getZoom: () => 1, setZoom: nothing, current_page: 1 }), highlight: new Host({ onHold: nothing }), dictionary: manager.dictionary,
       covers_fullscreen: true,
       paintTo: (_, bb) => {
         Bitmap.prototype.fill(bb, { a: 255 });
@@ -307,7 +311,7 @@ export function koreader(o) {
         const a = e.args.a[0];
         if (e.handler === "onGotoPage") turn(min(a, manga ? 3 : pages.length));
         else if (e.handler === "onSetFontSize") { look.put("font_size", a); lay(); } else if (e.handler === "onSetLineSpace") { look.put("line_spacing", a); lay(); } else if (e.handler === "onSetPageHorizMargins") lay();
-        else if (e.handler === "onSetFont") { face = a; ui.font.font_face = a; lay(); } else if (e.handler === "onToggleNightMode") UI.broadcastEvent(UI, e); else if (e.handler === "onGoToBeginning") turn(1); else if (e.handler === "onSetZoomMode") ui.zooming.zoom_mode = a; else if (e.handler === "onToggleReadingOrder") ui.view.inverse_reading_order = !ui.view.inverse_reading_order;
+        else if (e.handler === "onSetFont") { face = a; ui.font.font_face = a; lay(); } else if (e.handler === "onToggleNightMode") UI.broadcastEvent(UI, e); else if (e.handler === "onGoToBeginning") turn(1); else if (e.handler === "onSetZoomMode") ui.zooming.zoom_mode = a; else if (e.handler === "onGammaUpdate") look.put("contrast", a); else if (e.handler === "onToggleReadingOrder") ui.view.inverse_reading_order = !ui.view.inverse_reading_order;
         else say({ onShowToc: "The table of contents opens here.", onShowFulltextSearchInput: "Search through the whole book from here.", onToggleBookmark: "This page is marked.", onShowBookmark: "Everything you marked in this book is listed here." }[e.handler] ?? "That works on the real thing.");
         UI.setDirty(UI, ui, "ui");
       },
@@ -331,14 +335,14 @@ export function koreader(o) {
   }
   function wake() { asleep = false; UI.setDirty(UI, null, "full"); safely(() => fn(app, "onResume")(app)); }
 
-  const gesture = (kind, x, y, direction) => {
+  const gesture = (kind, x, y, direction, more) => {
     if (asleep) return kind === "tap" ? wake() : undefined;
     const top = stack.findLast((w) => !(w instanceof Dialog)), pos = shims["ui/geometry"].new(null, T({ x: floor(x), y: floor(y), w: 0, h: 0 }));
     if (!top) return;
-    if (top === book) { if (kind === "tap") safely(() => book.tap(x, y)); else if (kind === "swipe" && (direction === "west" || direction === "east")) safely(() => turnBook(direction)); else if (kind === "swipe" && direction === "south" && y < H / 4) safely(() => (book.menu.onSwipeShowMenu ?? book.menu.onTapShowMenu)(book.menu, T({ direction: "south" }))); else if (kind === "hold") UI.show(UI, new Dialog({ text: "Holding a word looks it up. Dragging over a line marks it.", buttons: [] })); return; }
-    const ges = T({ ges: kind, pos }); if (direction) ges.put("direction", direction);
+    if (top === book) { if (kind === "tap") safely(() => book.tap(x, y)); else if (kind === "hold") safely(() => book.highlight.onHold(book.highlight, undefined, T({ ges: kind, pos }))); else if (kind === "swipe" && (direction === "west" || direction === "east")) safely(() => turnBook(direction)); else if (kind === "swipe" && direction === "south" && y < H / 4) safely(() => (book.menu.onSwipeShowMenu ?? book.menu.onTapShowMenu)(book.menu, T({ direction: "south" }))); else if (kind === "hold") UI.show(UI, new Dialog({ text: "Holding a word looks it up. Dragging over a line marks it.", buttons: [] })); return; }
+    const ges = T({ ges: kind, pos }); if (direction) ges.put("direction", direction); for (const [name, v] of Object.entries(more ?? {})) ges.put(name, T(v));
     if (top === manager) { manager.handleEvent(manager, new Host({ handler: "onGesture", args: new Table([ges]) })); return; }
-    safely(() => fn(top, "handleEvent")(top, Event.new(Event, kind[0].toUpperCase() + kind.slice(1), undefined, ges)));
+    safely(() => fn(top, "handleEvent")(top, Event.new(Event, kind.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(""), undefined, ges)));
   };
   const turnBook = (d) => book.tap(d === "west" ? W * 0.9 : W * 0.1, H / 2);
 

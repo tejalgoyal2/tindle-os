@@ -1,6 +1,7 @@
 // Packs the Kindle app into one file for the website to hand out, and gives it the next number
-// when anything in it changed. `node pack.mjs tested` is what dev/ko.sh runs after its checks;
-// without that, nothing untested can be packed.
+// when anything in it changed. That number only counts updates; what people see is the name in
+// app/version. `npm run tested` runs every check and then `node pack.mjs tested`; without that,
+// nothing untested can be packed.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
@@ -23,7 +24,7 @@ const card = new URL("./version.json", import.meta.url), last = existsSync(card)
 const keep = (o) => writeFileSync(card, JSON.stringify({ ...last, ...o }, null, 1) + "\n");
 
 if (process.argv[2] === "tested") { keep({ tested: print }); process.exit(); }
-if (last.tested !== print && process.argv[2] !== "anyway") { console.error("The Kindle app changed since it was last tested. Run dev/ko.sh test first."); process.exit(1); }
+if (last.tested !== print && process.argv[2] !== "anyway") { console.error("The Kindle app changed since it was last tested. Run npm run tested first."); process.exit(1); }
 
 // The website draws with the same trees and icons.
 const art = new URL("./public/art/", import.meta.url);
@@ -41,13 +42,12 @@ for (const n of names) if (n.startsWith("data/")) copyFileSync(new URL(n, app), 
 
 await import("./kindle.mjs"); // and the same code, for browsers
 
-// Keep what was published before, so a version can always be looked at or brought back.
-if (last.print && last.print !== print && existsSync(new URL("app.pack", here))) copyFileSync(new URL("app.pack", here), new URL(`app-${last.build}.pack`, here));
 const build = last.print === print ? last.build : last.build + 1;
+const version = readFileSync(new URL("version", app), "utf8").trim();
 let at = 0;
 const list = files.map(({ name, bytes, sha }) => { const f = { name, sha, at, size: bytes.length }; at += bytes.length; return f; });
 const extra = Object.fromEntries(looks.map(({ id, sha, bytes }) => { const l = { sha, at, size: bytes.length }; at += bytes.length; return [id, l]; }));
-writeFileSync(new URL("app.pack", here), Buffer.concat([Buffer.from(JSON.stringify({ build, files: list, looks: extra }) + "\n"), ...files.map((f) => f.bytes), ...looks.map((l) => l.bytes)]));
-keep({ build, print });
+writeFileSync(new URL("app.pack", here), Buffer.concat([Buffer.from(JSON.stringify({ build, version, files: list, looks: extra }) + "\n"), ...files.map((f) => f.bytes), ...looks.map((l) => l.bytes)]));
+keep({ version, build, print });
 writeFileSync(new URL("build", app), String(build));
-console.log(`Tindle OS ${build}: ${files.length} files and ${looks.length} looks, ${Math.round(at / 1024)} KB`);
+console.log(`Tindle OS ${version}, build ${build}: ${files.length} files and ${looks.length} looks, ${Math.round(at / 1024)} KB`);
