@@ -1,7 +1,7 @@
 // The homepage: a day with Tindle OS. Which part you're reading decides the hour, the world behind
 // the page, and what the Kindle shows, until you take over by tapping it.
 import { iso, shift, understand } from "./rules.js";
-import { colours, hourOf, isPaper, paint, weather } from "./valley.js";
+import { colours, hourOf, isNight, isPaper, paint, weather } from "./valley.js";
 import { demo } from "./kindle/demo.js";
 import { clock, toLua } from "./kindle/lua.js";
 import { kindle, looks } from "./kindle/screen.js";
@@ -22,9 +22,9 @@ function world() {
   paint(next, o); next.classList.add("on"); old.classList.remove("on");
   land = o; document.body.classList.toggle("flat", isPaper(look));
   const css = document.documentElement.style, rgb = (v) => `rgb(${v.map(Math.round).join(" ")})`;
-  css.setProperty("--sky", isPaper(look) ? "#1c2632" : o.colours.ink); css.setProperty("--back", rgb(o.colours.low));
+  css.setProperty("--sky", isNight(look) ? "#ffffff" : isPaper(look) ? "#1c2632" : o.colours.ink); css.setProperty("--back", rgb(o.colours.low));
   css.setProperty("--near", rgb(o.colours.tree)); css.setProperty("--far", rgb(o.colours.far));
-  $("meta[name=theme-color]").content = rgb(isPaper(look) ? [252, 253, 254] : o.colours.top);
+  $("meta[name=theme-color]").content = rgb(isNight(look) ? o.colours.near : isPaper(look) ? [252, 253, 254] : o.colours.top);
 }
 const setHour = (h) => { const n = new Date(); clock.offset = h == null ? 0 : new Date(n.getFullYear(), n.getMonth(), n.getDate(), h, 10).getTime() - n.getTime(); };
 
@@ -77,7 +77,7 @@ const pictures = async () => {
     const b = Object.assign(document.createElement("button"), { type: "button", onclick: () => choose(l.id) }); b.dataset.look = l.id; b.setAttribute("aria-pressed", l.id === look); b.append(c, l.title);
     $("#looks").append(b);
   }
-  $("#look-says").textContent = looks[0].says;
+  $("#look-says").textContent = looks.find((l) => l.id === look).says;
 };
 (window.requestIdleCallback ?? ((f) => setTimeout(f, 400)))(pictures);
 

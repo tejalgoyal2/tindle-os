@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { bind, readPage } from "./article.js";
+import { bind, readPage, take } from "./article.js";
 import * as music from "./music.js";
 import { MOST, printPage, titleOf } from "./page.js";
 import { usageFrom } from "./usage.js";
@@ -20,6 +20,16 @@ const LOCAL = ["localhost", "127.0.0.1", "host.docker.internal"];
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 const token = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+// What was sent, as an object, whatever it was.
+const read = async (request) => { const b = await request.json(); return b && typeof b === "object" ? b : {}; };
+// Everything stored under one letter.
+const under = (letter) => `key >= '${letter}:' AND key < '${letter};'`;
+// Who's knocking: an address, or for IPv6 the whole block one connection is given.
+const address = (ip) => {
+  if (!ip.includes(":")) return ip;
+  const [a, b] = ip.split("::"), head = a.split(":").filter(Boolean), tail = b?.split(":").filter(Boolean) ?? [];
+  return [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail].slice(0, 4).join(":");
+};
 
 // The newest Tindle for the Kindle: one line saying what's in it, then the files end to end.
 const APP = (() => {
@@ -80,6 +90,10 @@ export default {
       if (url.pathname === "/" && !url.searchParams.has("home")) return new Response(null, { status: 302, headers: { location: "/my", "cache-control": "no-store" } });
       return env.ASSETS.fetch(request);
     }
+    // Without a password, a code or a key there's nothing to ask in there.
+    const door = url.pathname === "/api/login" || url.pathname === "/api/pair";
+    if (door && !(Number(request.headers.get("content-length") ?? NaN) <= 1000)) return no(413, "That's too much.");
+    if (!door && url.pathname !== "/api/music/back" && !request.headers.has("cookie") && !request.headers.has("authorization")) return no(401, "Sign in first.");
     return env.BOX.get(env.BOX.idFromName("mine")).fetch(request);
   },
 };
@@ -126,38 +140,69 @@ export class Box extends DurableObject {
   }
 
   // Slow down guessing: eight wrong tries shut the door on that visitor for fifteen minutes, and
-  // sixty from anywhere shut it for everyone. Browsers already signed in are not affected.
+  // sixty from anywhere shut it for everyone who never got in before. Browsers already signed in are
+  // not affected.
   async doors(request, name) {
-    const from = (await sha("from" + (request.headers.get("cf-connecting-ip") ?? ""))).slice(0, 16);
-    return [[`tries:${name}:${from}`, 8], [`tries:${name}`, 60]];
+    const from = (await sha("from" + address(request.headers.get("cf-connecting-ip") ?? ""))).slice(0, 16);
+    return { name, from, all: [[`tries:${name}:${from}`, 8], ...(this.note("known")?.[from] > Date.now() - STAY ? [] : [[`tries:${name}`, 60]])] };
   }
-  async blocked(request, name) {
-    return (await this.doors(request, name)).some(([k, most]) => { const t = this.note(k); return t && t.n >= most && Date.now() - t.at < 9e5; });
-  }
-  async wrong(request, name) {
-    this.sql.exec("DELETE FROM note WHERE k LIKE 'tries:%' AND json_extract(v, '$.at') < ?", Date.now() - 9e5);
-    for (const [k] of await this.doors(request, name)) this.note(k, { n: (this.note(k)?.n ?? 0) + 1, at: Date.now() });
+  // One try. Looking and counting happen in one go, so tries sent all at once are counted too.
+  knock(doors, ok) {
+    const now = Date.now();
+    this.sql.exec("DELETE FROM note WHERE k LIKE 'tries:%' AND json_extract(v, '$.at') < ?", now - 9e5);
+    if (doors.all.some(([k, most]) => (this.note(k)?.n ?? 0) >= most)) return "shut";
+    if (!ok) {
+      for (const k of [`tries:${doors.name}:${doors.from}`, `tries:${doors.name}`]) this.note(k, { n: (this.note(k)?.n ?? 0) + 1, at: now });
+      return "wrong";
+    }
+    // Getting it right wipes your own slate, so a few typos never add up to a lockout.
+    this.sql.exec("DELETE FROM note WHERE k = ?", doors.all[0][0]);
+    if (doors.name === "login") this.note("known", Object.fromEntries([...Object.entries(this.note("known") ?? {}).filter(([k]) => k !== doors.from), [doors.from, now]].slice(-20)));
+    return "in";
   }
 
-  // Getting it right wipes your own slate, so a few typos never add up to a lockout.
-  async right(request, name) { this.sql.exec("DELETE FROM note WHERE k = ?", (await this.doors(request, name))[0][0]); }
+  // Another password than last time: whoever was signed in with the old one is out.
+  async lock() {
+    const now = (await sha("lock" + (this.env.PASSWORD ?? ""))).slice(0, 16), was = this.note("lock");
+    if (was === now) return;
+    if (was) this.sql.exec("DELETE FROM pass WHERE who = 'web'");
+    this.note("lock", now);
+  }
 
   async who(request) {
     const bearer = request.headers.get("authorization")?.match(/^Bearer (\w{64})$/)?.[1];
-    const cookie = request.headers.get("cookie")?.match(/(?:^|; )tindle=(\w{64})/)?.[1];
+    const cookie = request.headers.get("cookie")?.match(/(?:^|; )(?:__Host-)?tindle=(\w{64})/)?.[1];
     if (!bearer && !cookie) return null;
     const row = this.one("SELECT * FROM pass WHERE hash = ?", await sha(bearer ?? cookie));
     // A key is the Kindle's or the Mac's usage counter's; a cookie is a browser's.
     if (!row || !(bearer ? ["kindle", "usage"] : ["web"]).includes(row.who)) return null;
     if (row.who === "web") {
       if (Date.now() - row.seen > STAY) { this.sql.exec("DELETE FROM pass WHERE hash = ?", row.hash); return null; }
-      if (Date.now() - row.seen > 864e5) this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), row.hash);
+      if (Date.now() - row.seen > 864e5) {
+        this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), row.hash);
+        row.renew = cookie; // and the browser may keep it as long again
+      }
     }
     return row;
   }
 
+  // The one cookie. On https its name makes browsers insist that it's ours alone.
+  cookie(url, t) {
+    const secure = url.protocol === "https:";
+    return `${secure ? "__Host-" : ""}tindle=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${t ? STAY / 1000 : 0}${secure ? "; Secure" : ""}`;
+  }
+
   async fetch(request) {
-    const url = new URL(request.url);
+    const url = new URL(request.url), who = {};
+    await (this.locked ??= this.lock());
+    const reply = await this.answer(request, url, who);
+    if (!who.renew || reply.headers.has("set-cookie")) return reply;
+    const again = new Response(reply.body, reply);
+    again.headers.append("set-cookie", this.cookie(url, who.renew));
+    return again;
+  }
+
+  async answer(request, url, who) {
     const [, , a, b, c, d] = url.pathname.split("/");
     const did = (m, ...p) => request.method === m && p.every((x, i) => x === [a, b, c][i]);
     try {
@@ -167,6 +212,7 @@ export class Box extends DurableObject {
       if (did("GET", "music", "back")) return (await music.back(this, url)) ?? no(403, "That link has run out. Connect Spotify again.");
       const me = await this.who(request);
       if (!me) return no(401, "Sign in first.");
+      who.renew = me.renew;
       // The usage counter may do one thing, and nobody else may do it.
       if (did("PUT", "usage")) return me.who === "usage" ? await this.putUsage(request) : no(403, "Only your Mac can send these.");
       if (me.who === "usage") return no(403, "This key only sends usage numbers.");
@@ -188,10 +234,10 @@ export class Box extends DurableObject {
       if (me.who !== "web") return no(403, "Not for the Kindle.");
       // Another site can't make your browser change things here.
       const origin = request.headers.get("origin");
-      if (request.method !== "GET" && origin && new URL(origin).host !== url.host) return no(403, "Wrong site.");
+      if (request.method !== "GET" && origin && (!URL.canParse(origin) || new URL(origin).host !== url.host)) return no(403, "Wrong site.");
 
       if (did("POST", "sync")) {
-        const body = await request.json();
+        const body = await read(request);
         if (typeof body.zone === "string" && body.zone.length < 60) this.note("zone", body.zone);
         await this.refreshCalendar();
         return json({ ...this.merge(body), ...this.about() });
@@ -210,8 +256,11 @@ export class Box extends DurableObject {
         return json(this.about());
       }
       if (did("POST", "logout")) {
-        this.sql.exec("DELETE FROM pass WHERE hash = ?", me.hash);
-        return json({}, 200, { "set-cookie": "tindle=; Path=/; Max-Age=0" });
+        if (url.searchParams.has("all")) this.sql.exec("DELETE FROM pass WHERE who = 'web'");
+        else this.sql.exec("DELETE FROM pass WHERE hash = ?", me.hash);
+        const out = json({}, 200, { "set-cookie": this.cookie(url, ""), "clear-site-data": '"cache", "storage"' });
+        out.headers.append("set-cookie", "tindle=; Path=/; Max-Age=0"); // what it was called before
+        return out;
       }
       if (did("POST", "code")) return await this.code(request);
       if (did("DELETE", "kindle")) { this.sql.exec("DELETE FROM pass WHERE who = 'kindle'"); return json(this.about()); }
@@ -236,18 +285,15 @@ export class Box extends DurableObject {
 
   async login(request, url) {
     if ((this.env.PASSWORD ?? "").length < 12) return no(503, "This site has no password yet, or one shorter than 12 characters. Nobody can sign in until that's fixed.");
-    if (await this.blocked(request, "login")) return no(429, "Too many tries. Wait fifteen minutes.");
-    const { password } = await request.json();
     // Comparing hashes keeps timing from leaking the password.
-    if ((await sha("tindle" + password)) !== (await sha("tindle" + this.env.PASSWORD))) {
-      await this.wrong(request, "login");
-      return no(401, "That's not it.");
-    }
-    await this.right(request, "login");
+    const { password } = await read(request);
+    const ok = (await sha("tindle" + password)) === (await sha("tindle" + this.env.PASSWORD));
+    const how = this.knock(await this.doors(request, "login"), ok);
+    if (how === "shut") return no(429, "Too many tries. Wait fifteen minutes.");
+    if (how === "wrong") return no(401, "That's not it.");
     const t = token();
     this.sql.exec("INSERT INTO pass VALUES (?, 'web', ?, ?)", await sha(t), Date.now(), Date.now());
-    const secure = url.protocol === "https:" ? "; Secure" : "";
-    return json({}, 200, { "set-cookie": `tindle=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${STAY / 1000}${secure}` });
+    return json({}, 200, { "set-cookie": this.cookie(url, t) });
   }
 
   async code(request) {
@@ -259,15 +305,15 @@ export class Box extends DurableObject {
   }
 
   async pair(request) {
-    if (await this.blocked(request, "pair")) return no(429, "Too many tries.");
-    const { code, for: meant } = await request.json();
+    const { code, for: meant } = await read(request), doors = await this.doors(request, "pair");
     const want = this.note("code");
-    if (!want || Date.now() > want.until || code !== want.code) { await this.wrong(request, "pair"); return no(403, "Wrong code."); }
+    const how = this.knock(doors, !!want && Date.now() <= want.until && code === want.code);
+    if (how === "shut") return no(429, "Too many tries. Wait fifteen minutes.");
+    if (how === "wrong") return no(403, "Wrong code.");
     const what = want.for ?? "kindle";
     // Whoever says what they are can't use up, or replace, the other one's place.
     if (meant && meant !== what) return no(403, "That code is for something else.");
     this.note("code", null);
-    await this.right(request, "pair");
     const key = token();
     this.sql.exec("DELETE FROM pass WHERE who = ?", what); // one of each, one key each
     if (what === "kindle") this.note("device", null); // and nothing is known about the new one yet
@@ -297,7 +343,7 @@ export class Box extends DurableObject {
       // t things, m marks, h highlights, w words, r reading by day, b books on the Kindle, s settings,
       // f focus rounds by day.
       // Events (e) only ever come from the calendar link.
-      if (!/^[tmhwrsbf]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 12000 || data[0] !== "{") continue;
+      if (!/^[tmhwrsbf]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 60000 || data[0] !== "{") continue;
       const at = Math.min(Math.floor(c.at), limit);
       const old = this.one("SELECT at, data FROM record WHERE key = ?", c.key);
       if (old && old.at > at) continue;
@@ -312,7 +358,8 @@ export class Box extends DurableObject {
     this.note("rev", rev);
     const out = this.sql.exec("SELECT key, at, rev, data FROM record WHERE rev > ? ORDER BY rev", Number(since) || 0).toArray()
       .filter((r) => mine.get(r.key) !== r.rev)
-      .map((r) => ({ key: r.key, at: r.at, data: JSON.parse(r.data) }));
+      .map((r) => ({ key: r.key, at: r.at, data: JSON.parse(r.data) }))
+      .filter((r) => since || !(r.key.startsWith("e:") && r.data.gone)); // whoever starts fresh needn't hear what's over
     return { rev, changes: out };
   }
 
@@ -340,14 +387,16 @@ export class Box extends DurableObject {
   calendar() {
     const cal = this.note("calendar");
     if (!cal) return null;
-    const events = this.one("SELECT COUNT(*) AS n FROM record WHERE key LIKE 'e:%' AND json_extract(data, '$.gone') IS NULL").n;
+    const events = this.one(`SELECT COUNT(*) AS n FROM record WHERE ${under("e")} AND json_extract(data, '$.gone') IS NULL`).n;
     return { host: URL.canParse(cal.url) ? new URL(cal.url).host : "", checked: cal.checked, events, ...(cal.error ? { error: cal.error } : {}) };
   }
 
   async kindleSync(request, me) {
-    const body = await request.json();
+    const body = await read(request);
     await this.refreshCalendar();
     const reply = this.merge(body);
+    this.settled(Number(body.since) || 0, body.device?.reading);
+    this.sweep();
     this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), me.hash);
     if (body.device && typeof body.device === "object") {
       const device = deviceFrom(body.device);
@@ -363,6 +412,23 @@ export class Box extends DurableObject {
     return json(reply);
   }
 
+  // The Kindle was told to let these go in an earlier sync, and it's back again: so they're gone, also
+  // when it had nothing left to remove. Except the one that's open right now.
+  settled(told, open) {
+    let rev = this.note("rev") ?? 0;
+    for (const r of this.sql.exec(`SELECT key, at, data FROM record WHERE ${under("b")} AND rev <= ? AND key != ? AND json_extract(data, '$.remove') = 1 AND json_extract(data, '$.gone') IS NULL`, told, "b:" + open).toArray()) {
+      this.sql.exec("INSERT OR REPLACE INTO record VALUES (?, ?, ?, ?)", r.key, r.at + 1, ++rev, JSON.stringify({ ...JSON.parse(r.data), remove: undefined, gone: true }));
+    }
+    this.note("rev", rev);
+  }
+
+  // What nobody needs any more: uploads that never finished, the slips of books that arrived long ago,
+  // and calendar events that were taken back a season ago.
+  sweep() {
+    for (const b of this.sql.exec("SELECT id FROM book WHERE (state = 'arriving' AND at < ?) OR (state = 'delivered' AND at < ?)", Date.now() - 36e5, Date.now() - 60 * 864e5).toArray()) this.dropBook(b.id);
+    this.sql.exec(`DELETE FROM record WHERE ${under("e")} AND at < ? AND json_extract(data, '$.gone') = 1`, Math.floor(Date.now() / 1000) - 90 * 86400);
+  }
+
   // The battery as it was at past syncs, for the line on the website: one in half an hour, 120 at most.
   powerNow(battery) {
     const past = this.note("power") ?? [], now = Date.now();
@@ -371,7 +437,7 @@ export class Box extends DurableObject {
   }
 
   async setCalendar(request) {
-    const sent = (await request.json())?.url ?? "";
+    const sent = (await read(request)).url ?? "";
     let link = typeof sent === "string" ? sent.trim().replace(/^webcal:\/\//i, "https://") : null;
     if (link && !(link.length <= 2000 && safe(link, request))) return no(400, "Paste a calendar link that starts with https:// or webcal://.");
     if (link === null) return no(400, "That didn't look right.");
@@ -390,19 +456,21 @@ export class Box extends DurableObject {
       cal.checked = Date.now();
       try {
         const r = await follow(cal.url, cal.local);
-        const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
-        found = readCalendar(await r.text(), this.note("zone") ?? "UTC", day(-31), day(120)).slice(0, 1500);
+        const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), text = new TextDecoder().decode(await take(r, 1e7));
+        if (this.note("calendar")?.url !== cal.url) return; // taken away or changed while we were reading it
+        found = readCalendar(text, this.note("zone") ?? "UTC", day(-31), day(120)).slice(0, 1500);
         delete cal.error;
       } catch {
         // Never the reason: a fetch's own words can carry the link, which is a secret.
         console.warn("calendar: couldn't read it");
+        if (this.note("calendar")?.url !== cal.url) return;
         cal.error = "Couldn't read that calendar link.";
         this.note("calendar", cal);
         if (!different) return; // a hiccup: keep showing the last good copy
       }
       this.note("calendar", cal);
     }
-    const old = new Map(this.sql.exec("SELECT key, data FROM record WHERE key LIKE 'e:%'").toArray().map((r) => [r.key, JSON.parse(r.data)]));
+    const old = new Map(this.sql.exec(`SELECT key, data FROM record WHERE ${under("e")}`).toArray().map((r) => [r.key, JSON.parse(r.data)]));
     let rev = this.note("rev") ?? 0;
     const at = Math.floor(Date.now() / 1000);
     const save = (key, data) => this.sql.exec("INSERT OR REPLACE INTO record VALUES (?, ?, ?, ?)", key, at, ++rev, JSON.stringify(data));
@@ -416,22 +484,22 @@ export class Box extends DurableObject {
   }
 
   async article(request) {
-    const { url } = await request.json();
+    const { url } = await read(request);
     if (!/^https?:\/\/\S+$/i.test(url ?? "")) return no(400, "That isn't a web address.");
     const get = (u) => fetch(u, { signal: AbortSignal.timeout(15000), headers: { "user-agent": "Mozilla/5.0 (compatible; reader)", accept: "text/html,image/*;q=0.9,*/*;q=0.5" } });
     let page;
     try {
       const r = await get(url);
-      if (r.ok && /html/.test(r.headers.get("content-type") ?? "")) page = readPage((await r.text()).slice(0, 4e6), r.url || url);
+      if (r.ok && /html/.test(r.headers.get("content-type") ?? "")) page = readPage(new TextDecoder().decode(await take(r, 4e6)), r.url || url);
     } catch { return no(502, "Couldn't open that page."); }
     if (!page) return no(422, "Couldn't find an article on that page. It may need a login or load its text later.");
-    return this.shelve(fileName(page.title) + ".epub", await bind(page, url, get));
+    return this.shelve((fileName(page.title) || "Article") + ".epub", await bind(page, url, get));
   }
 
   async page(request) {
     const big = () => no(413, "That page is over 8 MB.");
     if (Number(request.headers.get("content-length")) > 2.5 * MOST) return big();
-    const { name, html } = (await request.json()) ?? {};
+    const { name, html } = await read(request);
     if (typeof html !== "string" || !html.trim()) return no(400, "That page is empty.");
     if (new TextEncoder().encode(html).length > MOST) return big();
     const given = typeof name === "string" ? fileName(name.replace(/\.(html?|pdf)$/i, "")) : "";
@@ -450,12 +518,11 @@ export class Box extends DurableObject {
   }
 
   async startBook(request) {
-    const { name, size, shelf, series, number, label } = await request.json();
+    const { name, size, shelf, series, number, label } = await read(request);
     const tidy = (s, n) => (typeof s === "string" && s.trim() ? s.replace(/[\/\\\x00-\x1f]/g, "-").replace(/^\.+/, "").trim().slice(0, n) : null);
     if (typeof name !== "string" || name.length > 200 || !KINDS.test(name)) return no(415, "The Kindle can't open that kind of file.");
-    if (!(size > 0)) return no(400, "That file is empty.");
-    // Uploads that never finished don't get to hold on to space.
-    for (const b of this.sql.exec("SELECT id FROM book WHERE state = 'arriving' AND at < ?", Date.now() - 36e5).toArray()) this.dropBook(b.id);
+    if (!(Number.isInteger(size) && size > 0)) return no(400, "That file is empty.");
+    this.sweep(); // uploads that never finished don't get to hold on to space
     if (this.waiting() + size > ROOM) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
     const id = token().slice(0, 16);
     this.sql.exec("INSERT INTO book (id, name, size, state, at, shelf, series, number, label) VALUES (?, ?, ?, 'arriving', ?, ?, ?, ?, ?)",

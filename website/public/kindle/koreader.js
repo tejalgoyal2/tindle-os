@@ -63,7 +63,7 @@ export function koreader(o) {
   });
   class File extends Host {}
   Object.assign(File.prototype, {
-    read: (f, how) => { const s = read(f.p); if (how === "*a") return s.slice(f.i); if (how === "*n") return Number(s.slice(f.i)); const part = s.slice(f.i, f.i + how); f.i += how; return part; },
+    read: (f, how) => { const s = read(f.p); if (how === "*a") return s.slice(f.i); if (how === "*n") return Number(s.slice(f.i)); if (f.i >= s.length && how > 0) return undefined; const part = s.slice(f.i, f.i + how); f.i += how; return part; },
     lines: (f) => { const l = read(f.p).split("\n"); if (l[l.length - 1] === "") l.pop(); let i = 0; return () => l[i++]; },
     write: (f, ...a) => { f.out.push(...a.map(str)); return f; }, close: (f) => { if (f.out) write(f.p, f.out); }, flush: nothing,
   });
@@ -71,13 +71,13 @@ export function koreader(o) {
     open: (p, how = "r") => { const f = new File(); f.p = p; f.i = 0; if (how[0] === "r") return files.has(clean(p)) ? f : undefined; f.out = how[0] === "a" && files.has(clean(p)) ? [read(p)] : []; return f; },
     popen: () => new Host({ read: () => 41230 + floor(base.math.random() * 9000), close: nothing }),
   };
-  G.os = { ...base.os, remove: (p) => { files.delete(clean(p)); return true; }, rename: (a, b) => { const f = files.get(clean(a)); if (!f) return undefined; files.delete(clean(a)); files.set(clean(b), f); return true; } };
+  G.os = { ...base.os, getenv: nothing, remove: (p) => { files.delete(clean(p)); return true; }, rename: (a, b) => { const f = files.get(clean(a)); if (!f) return undefined; files.delete(clean(a)); files.set(clean(b), f); return true; } };
 
   class Settings extends Host { constructor(data) { super(); this.data = data ?? new Table(); } }
   Object.assign(Settings.prototype, {
     readSetting: (s, k, otherwise) => { const v = s.data.raw(k); if (v === undefined && otherwise !== undefined) s.data.put(k, otherwise); return v ?? otherwise; },
     saveSetting: (s, k, v) => { s.data.put(k, v); return s; }, delSetting: (s, k) => { s.data.put(k, undefined); return s; },
-    isTrue: (s, k) => s.data.raw(k) === true, isFalse: (s, k) => s.data.raw(k) === false, has: (s, k) => s.data.raw(k) !== undefined, flush: nothing, purge: nothing,
+    isTrue: (s, k) => s.data.raw(k) === true, isFalse: (s, k) => s.data.raw(k) === false, nilOrTrue: (s, k) => s.data.raw(k) !== false, has: (s, k) => s.data.raw(k) !== undefined, flush: nothing, purge: nothing,
   });
   const kept = new Map(Object.entries(o.settings ?? {}).map(([k, v]) => [k, new Settings(v)]));
   const settings = (p) => { const k = p.split("/").pop(); if (!kept.has(k)) kept.set(k, new Settings()); return kept.get(k); };
@@ -164,7 +164,7 @@ export function koreader(o) {
     nextTick: (_, f) => { UI.scheduleIn(UI, 0, f); },
     broadcastEvent: (_, e) => { if (e.handler === "onToggleNightMode") { night = !night; G.G_reader_settings.data.put("night_mode", night); UI.setDirty(UI, null, "full"); } else if (e.handler === "onExit") o.say?.("leave"); },
     getTopmostVisibleWidget: () => stack[stack.length - 1], getRefreshRate: () => rate, setRefreshRate: (_, n) => { rate = n; },
-    suspend: () => sleep(), restartKOReader: () => o.restart?.(), quit: nothing,
+    suspend: () => sleep(), restartKOReader: () => o.restart?.(), quit: (_, how) => (how === 85 ? o.restart?.() : o.say?.("leave")),
     askForPowerOff: () => UI.show(UI, new Dialog({ text: "Turn the Kindle off?", buttons: [["Cancel"], ["Turn off", () => sleep()]] })),
   });
   let rate = 6;
@@ -229,7 +229,7 @@ export function koreader(o) {
     bit: new Host({ band: (...a) => a.reduce((x, y) => x & y), bor: (...a) => a.reduce((x, y) => x | y), bxor: (a, b) => a ^ b, bnot: (a) => ~a, lshift: (a, b) => a << b, rshift: (a, b) => a >>> b }),
     "document/credocument": new Host({ engineInit: () => new Host({ getFontFaces: () => new Table(["Noto Serif", "Palatino", "Baskerville", "Noto Sans"]) }) }),
     // The parts of Tindle that talk to a website or hold up a real KOReader have nothing to do here.
-    "tindle/on": new Host({ dir: "/tindle/app", n: 1, builds: "/tindle/builds", own: true, looks: (name) => (o.lookCode?.[name] ? first(o.lookCode[name](G, L)) : undefined) }), "tindle/guard": new Host({ install: nothing }), "tindle/harvest": new Host({ all: () => false }),
+    "tindle/on": new Host({ dir: "/tindle/app", n: o.build ?? 10, builds: "/tindle/builds", own: true, looks: (name) => (o.lookCode?.[name] ? first(o.lookCode[name](G, L)) : undefined) }), "tindle/guard": new Host({ install: nothing }), "tindle/harvest": new Host({ all: () => false }),
     pluginshare: new Host({}),
   });
   // Wi-Fi here is only a switch that takes its time, like the real one.
@@ -261,7 +261,7 @@ export function koreader(o) {
   // Books and the way in ---------------------------------------------------------------------
   const shell = new Host({ changeOver: () => false });
   const manager = new Host({ // KOReader's file browser: what's underneath when Tindle steps aside
-    name: "filemanager", menu: new Host({ registerToMainMenu: nothing, onShowMenu: () => { UI.show(UI, new Dialog({ text: "On a real Kindle, KOReader's own menu opens here. You'll hardly ever need it.", buttons: [] })); } }),
+    name: "filemanager", onClose: nothing, menu: new Host({ registerToMainMenu: nothing, onShowMenu: () => { UI.show(UI, new Dialog({ text: "On a real Kindle, KOReader's own menu opens here. You'll hardly ever need it.", buttons: [] })); } }),
     paintTo: (_, bb) => {
       Bitmap.prototype.fill(bb, { a: 255 });
       const k = W / 1264, f = (family, px) => ({ family, px: round(px * k) });
@@ -276,7 +276,7 @@ export function koreader(o) {
 
   function openBook(file) {
     const about = o.book?.(text(file)) ?? {}, manga = /\.(cbz|cbr)$/i.test(file), look = T({ font_size: G.G_reader_settings.data.raw("copt_font_size") ?? 24, line_spacing: G.G_reader_settings.data.raw("copt_line_spacing") ?? 100, h_page_margins: G.G_reader_settings.data.raw("copt_h_page_margins") ?? new Table([20, 20]) });
-    let pages = [], page = 1, face = "Noto Serif"; const k = W / 1264;
+    const extra = []; let pages = [], page = 1, face = "Noto Serif"; const k = W / 1264;
     const kinds = { "Noto Serif": "Read", "Noto Sans": "Text", Palatino: "Palatino", Baskerville: "Baskerville" };
     const lay = () => {
       const px = round(get(look, "font_size") * 2.05 * k), f = { family: kinds[face], px }, side = (20 + get(get(look, "h_page_margins"), 1) * 2.6) * k, high = round(px * 1.5 * get(look, "line_spacing") / 100), most = floor((H - 190 * k) / high);
@@ -290,7 +290,7 @@ export function koreader(o) {
       document: new Host({ file, configurable: look, getPageCount: () => (manga ? 3 : pages.length) }), doc_props: new Host({ display_title: about.title ? bytes(about.title) : undefined, authors: about.by && bytes(about.by) }), font: new Host({ font_face: face }),
       toc: new Host({ getTocTitleByPage: () => about.chapter && bytes(about.chapter), getNextChapter: () => pages.length, getPreviousChapter: () => 1 }), getCurrentPage: () => page,
       menu: new Host({ registerToMainMenu: nothing, onShowMenu: manager.menu.onShowMenu, onTapShowMenu: nothing }), config: new Host({ onShowConfigMenu: nothing }), status: new Host({ onEndOfBook: nothing }),
-      view: new Host({ inverse_reading_order: manga && (() => { const it = first(get(G.require("tindle/library"), "find")(file)); return !it || !get(it, "series") || is(first(get(G.require("tindle/series"), "backwards")(get(it, "series")))); })() }), zooming: new Host({ zoom_mode: "page" }), dictionary: manager.dictionary,
+      view: new Host({ registerViewModule: (_, _name, m) => { m.put("ui", ui); extra.push(m); }, inverse_reading_order: manga && (() => { const it = first(get(G.require("tindle/library"), "find")(file)); return !it || !get(it, "series") || is(first(get(G.require("tindle/series"), "backwards")(get(it, "series")))); })() }), zooming: new Host({ zoom_mode: "page" }), dictionary: manager.dictionary,
       covers_fullscreen: true,
       paintTo: (_, bb) => {
         Bitmap.prototype.fill(bb, { a: 255 });
@@ -301,6 +301,7 @@ export function koreader(o) {
           (pages[page - 1] ?? []).forEach((l, i) => letters(bb, l.s, f, side, 110 * k + i * high + f.px * 0.8, 20));
         }
         letters(bb, foot, small, (W - wide(foot, small)) / 2, H - 34 * k, 110);
+        for (const m of extra) fn(m, "paintTo")(m, bb, 0, 0);
       },
       handleEvent: (_, e) => {
         const a = e.args.a[0];
@@ -323,8 +324,9 @@ export function koreader(o) {
 
   // Asleep it shows what the Kindle would, and any touch wakes it.
   function sleep() {
-    asleep = true; if (app) safely(() => fn(app, "onSuspend")(app));
-    const day = floor(G.os.time() / 86400), bb = safely(() => first(get(G.require("tindle/sleep"), "render")(day)));
+    asleep = true;
+    const S = G.require("tindle/sleep"), card = safely(() => first(get(S, "card")(first(get(S, "turn")())))), bb = card && safely(() => first(get(S, "draw")(card)));
+    if (app) safely(() => fn(app, "onSuspend")(app));
     if (bb) { Bitmap.prototype.blitFrom(screen, bb); o.show(screen, { how: "full", part: { x: 0, y: 0, w: W, h: H }, wait: 0, night: false, asleep: true }); }
   }
   function wake() { asleep = false; UI.setDirty(UI, null, "full"); safely(() => fn(app, "onResume")(app)); }
@@ -346,6 +348,7 @@ export function koreader(o) {
       home();
       // Pictures for sleeping are drawn when it sleeps, and covers are already here.
       set(G.require("tindle/sleep"), "prepare", nothing); set(G.require("tindle/library"), "draw", nothing);
+      set(App(), "peek", () => sleep());
     },
     go: (name, args) => safely(() => { if (book) { fn(app, "onTindleHome")(app); } fn(app, "go")(app, name, args && toLua(args)); }),
     open: (file) => safely(() => openBook(bytes(file))),

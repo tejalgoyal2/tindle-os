@@ -13,6 +13,8 @@ function lua() {
   return (made = { Scene: k.G.require("tindle/scene"), Looks: k.G.require("tindle/looks"), BB: k.G.require("ffi/blitbuffer") });
 }
 const plain = (o) => toLua({ W: o.W, M: o.side ?? 0, H: o.H, k: o.k, look: o.look, year: o.year, month: o.month, weeks: o.weeks, first: o.first, pitch: o.pitch, tall: o.tall ?? 1, hour: o.hour, lead: o.lead, days: o.days, upto: o.upto, now: o.now });
+// Drawn on black, with light writing?
+export const isNight = (look) => get(lua().Looks, "get")(look).raw("ink") === 255;
 export const isPaper = (look) => get(lua().Looks, "get")(look).raw("paper") === true;
 
 // { far: [height by column, ...], weeks: [...] }

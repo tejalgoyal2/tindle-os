@@ -58,27 +58,35 @@ function events(text) {
 // Does a repeating event land on this day? Asked once per day, which keeps every rule readable.
 function repeats(rule, startDay) {
   const start = new Date(startDay + "T00:00Z");
-  const every = Number(rule.INTERVAL ?? 1);
+  const every = Math.max(1, Math.floor(Number(rule.INTERVAL)) || 1);
   const days = rule.BYDAY?.split(",").map((d) => ({ nth: parseInt(d) || 0, wd: WEEK.indexOf(d.slice(-2)) }));
   const dates = rule.BYMONTHDAY?.split(",").map(Number);
   const months = rule.BYMONTH?.split(",").map(Number);
+  const places = rule.BYSETPOS?.split(",").map(Number).filter(Boolean);
   const monday = (t) => Math.floor((t / DAY + 3) / 7);
   return (ms) => {
     const d = new Date(ms), wd = d.getUTCDay(), date = d.getUTCDate();
     const length = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-    const inMonth = () => {
+    const inMonth = (date = d.getUTCDate(), wd = d.getUTCDay()) => {
       if (dates) return dates.some((n) => (n < 0 ? length + n + 1 : n) === date);
       if (days) return days.some((x) => x.wd === wd && (!x.nth ||
         (x.nth > 0 ? Math.ceil(date / 7) === x.nth : Math.ceil((length - date + 1) / 7) === -x.nth)));
       return date === start.getUTCDate();
+    };
+    // "The last working day": the so-manieth of all the days of the month that would do.
+    const chosen = () => {
+      if (!inMonth()) return false;
+      if (!places) return true;
+      const all = Array.from({ length }, (_, i) => i + 1).filter((n) => inMonth(n, (((wd + n - date) % 7) + 7) % 7));
+      return places.some((n) => all.at(n < 0 ? n : n - 1) === date);
     };
     const month = d.getUTCMonth() + 1;
     if (months && !months.includes(month)) return false;
     switch (rule.FREQ) {
       case "DAILY": return Math.round((ms - start) / DAY) % every === 0 && (!days || days.some((x) => x.wd === wd));
       case "WEEKLY": return (monday(ms) - monday(+start)) % every === 0 && (days ? days.some((x) => x.wd === wd) : wd === start.getUTCDay());
-      case "MONTHLY": return ((d.getUTCFullYear() - start.getUTCFullYear()) * 12 + month - start.getUTCMonth() - 1) % every === 0 && inMonth();
-      case "YEARLY": return (d.getUTCFullYear() - start.getUTCFullYear()) % every === 0 && (months || month === start.getUTCMonth() + 1) && inMonth();
+      case "MONTHLY": return ((d.getUTCFullYear() - start.getUTCFullYear()) * 12 + month - start.getUTCMonth() - 1) % every === 0 && chosen();
+      case "YEARLY": return (d.getUTCFullYear() - start.getUTCFullYear()) % every === 0 && (months || month === start.getUTCMonth() + 1) && chosen();
     }
     return false;
   };
@@ -92,13 +100,14 @@ export function readCalendar(text, home, from, to) {
     const r = e["RECURRENCE-ID"] && when(e["RECURRENCE-ID"][0], home);
     if (r) moved.add(e.UID?.[0].value + "|" + id(r));
   }
-  for (const e of list) {
+  for (const e of list) try { // one odd event doesn't cost you the others
     const start = e.DTSTART && when(e.DTSTART[0], home);
     if (!start || e.STATUS?.[0].value === "CANCELLED") continue;
     const uid = e.UID?.[0].value ?? "";
     const text = (e.SUMMARY?.[0].value ?? "Busy").replace(/\\n/gi, " ").replace(/\\(.)/g, "$1").trim().slice(0, 200);
     const end = e.DTEND && when(e.DTEND[0], home);
     const span = start.whole && end?.whole ? Math.min(31, Math.max(1, Math.round((Date.parse(end.day) - Date.parse(start.day)) / DAY))) : 1;
+    const long = !start.whole && end?.ms ? end.ms - start.ms : 0;
     const add = (day) => {
       if (start.whole) {
         for (let i = 0; i < span; i++) {
@@ -108,6 +117,11 @@ export function readCalendar(text, home, from, to) {
       } else {
         const w = wall(moment(day, start.time, start.zone), home);
         if (w.day >= from && w.day <= to) out.push({ uid, text, day: w.day, time: w.time });
+        // A day or longer: it's on every day it lasts.
+        if (long >= DAY) {
+          const last = wall(moment(day, start.time, start.zone) + Math.min(31 * DAY, long) - 6e4, home).day;
+          for (let d = iso(Date.parse(w.day) + DAY); d <= last; d = iso(Date.parse(d) + DAY)) if (d >= from && d <= to) out.push({ uid, text, day: d });
+        }
       }
     };
     if (!e.RRULE || e["RECURRENCE-ID"]) { add(start.day); continue; }
@@ -125,6 +139,6 @@ export function readCalendar(text, home, from, to) {
       left--;
       if (!skip.has(at) && !moved.has(uid + "|" + at) && day >= iso(Date.parse(from) - 32 * DAY)) add(day);
     }
-  }
+  } catch { continue; }
   return out;
 }

@@ -37,56 +37,58 @@
   </header>
 
   <main id="kindle" hidden>
-    <div id="copy"><div class="kindle"><div class="screen"><div id="mirror"></div><canvas id="wall" width="632" height="840" tabindex="0" hidden aria-label="Your picture. Drag it, or use the arrow keys, to move it."></canvas></div></div><p class="quiet">A copy to try things on. What you tap in it isn't saved.</p></div>
+    <div id="copy">
+      <div class="kindle"><div class="screen"><p id="drawing" class="quiet">Drawing your Kindle</p><div id="mirror" role="img" aria-label="How your Kindle looks" inert></div><canvas id="wall" width="636" height="848" tabindex="0" hidden aria-label="Your picture. Drag it, or use the arrow keys, to move it."></canvas></div></div>
+      <div id="views" class="picks" role="group" aria-label="What the picture shows"></div>
+      <p id="carry" class="quiet" role="status"></p>
+    </div>
     <div id="parts">
       <section id="stats" aria-label="Your Kindle"></section>
-      <section id="yours" aria-label="Your reading"></section>
-      <p id="carry" role="status"></p>
-      <section id="on-part"><h2>What's on it</h2>
-        <p class="quiet">The bar at the bottom holds Today, Library, up to three of these, and More. Anything switched off isn't loaded on the Kindle at all.</p>
-        <p id="bar-says" class="quiet" role="status"></p>
-        <div class="feature"><div id="f-habits"></div></div>
-        <div class="feature"><div id="f-words"></div></div>
-        <div class="feature"><div id="f-sudoku"></div></div>
-        <div class="feature"><div id="f-focus"></div><div id="focus-more" class="more" hidden></div></div>
-        <div class="feature"><div id="f-music"></div>
-          <div id="music-more" class="more" hidden>
-            <p id="music-now" role="status"></p>
-            <div id="music-setup">
-              <ol class="steps"><li>You need Spotify Premium.</li><li>Create an app at <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer noopener">developer.spotify.com/dashboard</a>.</li>
-                <li>Paste this exact redirect address into it:<span class="copy"><code id="music-back"></code><button type="button" class="line" data-copy="music-back">Copy</button></span></li>
-                <li>Paste the app's Client ID here, then press Connect.</li></ol>
-              <form id="music-app"><input name="id" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Client ID" aria-label="Spotify Client ID"><button>Connect</button></form>
-            </div>
-            <div class="row"><button type="button" id="music-off" class="line">Disconnect</button></div>
-            <p class="problem" role="alert"></p>
-          </div></div>
-        <div class="feature"><div id="f-claude"></div>
-          <div id="claude-more" class="more" hidden>
-            <div id="usage"></div>
-            <div class="row"><button type="button" id="usage-connect" class="line">Connect your Mac</button><button type="button" id="usage-forget" class="plain">Forget</button></div>
-            <div id="usage-code" hidden><p class="quiet">Your code, good for ten minutes:</p><strong id="usage-letters"></strong>
-              <p class="quiet">In Terminal, in the Tindle folder, run this. It then sends the numbers every half hour.</p><p class="copy"><code id="usage-command"></code><button type="button" class="line" data-copy="usage-command">Copy</button></p></div>
-            <p class="problem" role="alert"></p>
-          </div></div>
-      </section>
-      <section id="look-part"><h2>How the month looks</h2><div id="faces" role="group" aria-label="Looks"></div><p id="face-says" class="quiet"></p>
-        <label class="check"><input type="checkbox" id="with-trees"> Grow a tree for everything you finish</label></section>
-      <section id="read-part"><h2>Reading</h2><p class="quiet">For new books. One you've changed by hand keeps its own look.</p><div id="reads"></div></section>
-      <section id="light-part"><h2>Light and clock</h2><p class="quiet">Warmth can turn up by itself in the evening. Off leaves it as you set it.</p><div id="lights"></div></section>
-      <section id="sleep-part"><h2>Asleep</h2><p class="quiet">Your to-dos never show on the sleeping screen.</p><div id="sleeps"></div></section>
-      <section id="wall-part"><h2>Wallpapers</h2><p class="quiet">Pick a picture and see it the way the Kindle will show it, in sixteen greys.</p>
-        <div class="row"><button id="pick-wall" class="line">Choose a picture</button><input type="file" id="wall-file" accept="image/*" hidden></div>
+      <details class="group" id="look-part"><summary><h2>Calendar</h2><span></span></summary>
+        <div id="faces" role="group" aria-label="Looks"></div><p id="face-says" class="quiet"></p>
+        <details id="faces-more"><summary>More looks</summary><div role="group" aria-label="More looks"></div></details>
+        <label class="check"><input type="checkbox" id="with-trees"> Grow a tree for everything you finish</label></details>
+      <details class="group" id="read-part"><summary><h2>Reading</h2><span></span></summary><div id="reads"></div>
+        <details><summary>More for reading</summary><div id="reads-more"></div></details></details>
+      <details class="group" id="sleep-part"><summary><h2>Sleep and light</h2><span></span></summary><div id="sleeps"></div></details>
+      <details class="group" id="wall-part"><summary><h2>Wallpapers</h2><span></span></summary>
+        <p id="wall-use" class="quiet"></p>
+        <div class="row"><button id="pick-wall">Add a picture</button><input type="file" id="wall-file" accept="image/*" hidden></div>
         <fieldset id="tune" disabled>
+          <div id="tune-fit"></div>
           <label>Size <input type="range" name="zoom" min="0" max="10" step="1" value="0"><output>0</output></label>
           <label>Light <input type="range" name="light" min="-5" max="5" step="1" value="0"><output>0</output></label>
           <label>Contrast <input type="range" name="contrast" min="0" max="10" step="1" value="2"><output>2</output></label>
-          <div class="row"><button type="button" id="save-wall">Add to Kindle</button><button type="button" id="drop-wall" class="plain">Never mind</button></div>
+          <p id="wall-size" class="quiet"></p>
+          <div class="row"><button type="button" id="save-wall">Add to Kindle</button><button type="button" id="drop-wall" class="plain">Cancel</button></div>
         </fieldset>
         <p class="problem" role="alert"></p>
         <div id="gallery"></div>
-        <div id="made" hidden><h3>Made here</h3><p class="quiet">These are drawn here. Only the ones you add take room on the Kindle.</p><button type="button" id="hide-made" class="plain" hidden>Stop previewing</button><div id="prints"></div></div></section>
-      <section id="manga-part"><h2>Manga</h2><p class="quiet">How your manga stand in the library. To choose a cover, or which way one series turns, open it on the Library page.</p><div id="mangas"></div></section>
+        <details id="made" hidden><summary>Ready-made ones</summary><div id="prints"></div></details></details>
+      <details class="group" id="on-part"><summary><h2>Pages</h2><span></span></summary>
+        <p class="quiet">Three fit in the bar at the bottom of the Kindle, next to Today, Library and More.</p>
+        <p id="bar-says" role="status"></p>
+        <div id="features"></div>
+        <div id="focus-more" class="more" hidden></div>
+        <div id="music-more" class="more" hidden><h3>Spotify</h3>
+          <p id="music-now" role="status"></p>
+          <div id="music-setup">
+            <ol class="steps"><li>You need Spotify Premium.</li><li>Create an app at <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer noopener">developer.spotify.com/dashboard</a>.</li>
+              <li>Paste this redirect address into it:<span class="copy"><code id="music-back"></code><button type="button" class="line" data-copy="music-back">Copy</button></span></li>
+              <li>Paste the app's Client ID here, then press Connect.</li></ol>
+            <form id="music-app"><input name="id" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Client ID" aria-label="Spotify Client ID"><button>Connect</button></form>
+          </div>
+          <div class="row"><button type="button" id="music-off" class="line">Disconnect</button></div>
+          <p class="problem" role="alert"></p>
+        </div>
+        <div id="claude-more" class="more" hidden><h3>Claude usage</h3>
+          <div id="usage"></div>
+          <div class="row"><button type="button" id="usage-connect" class="line">Connect your Mac</button><button type="button" id="usage-forget" class="plain">Forget</button></div>
+          <div id="usage-code" hidden><p class="quiet">Your code, good for ten minutes:</p><strong id="usage-letters"></strong>
+            <p class="quiet">In Terminal, in the Tindle folder, run this. It then sends the numbers every half hour.</p><p class="copy"><code id="usage-command"></code><button type="button" class="line" data-copy="usage-command">Copy</button></p></div>
+          <p class="problem" role="alert"></p>
+        </div></details>
+      <details class="group" id="detail-part"><summary><h2>Details</h2><span></span></summary><div id="details"></div></details>
     </div>
   </main>
 
@@ -109,28 +111,32 @@
 
   <main id="library" hidden>
     <section id="send">
-      <p class="lead">Drop files anywhere on this page. Drop a folder and it becomes one series.</p>
-      <div class="row">
-        <button id="pick">Choose files</button><button id="pick-folder" class="line">Choose a folder</button>
+      <div class="row"><button id="add-open" aria-expanded="false" aria-controls="adder">Add to Kindle</button><p class="quiet">or drop files anywhere on this page</p></div>
+      <div id="adder" hidden>
+        <div class="row"><button id="pick" class="line">Files</button><button id="pick-folder" class="line">A folder, as one series</button></div>
         <input type="file" id="files" multiple hidden><input type="file" id="folder" webkitdirectory hidden>
-        <form id="article"><input name="url" type="url" placeholder="Or paste a link to an article" aria-label="Article link" required><button class="line">Send</button></form>
+        <form id="article"><input name="url" type="url" placeholder="Link to an article" aria-label="Article link" required><button class="line">Send</button></form>
+        <div id="fit-way"></div>
+        <details id="page"><summary>Other ways</summary>
+          <p class="quiet">Drag this button to your bookmarks bar. Press it on any article to send it here.</p>
+          <p><a id="mark" class="line" draggable="true">Send to Kindle</a></p>
+          <h3>A web page of your own (HTML)</h3>
+          <div id="page-way"></div>
+          <form id="paste"><input name="title" maxlength="100" placeholder="Name" aria-label="Name" autocomplete="off" required>
+            <textarea name="html" rows="6" placeholder="Paste HTML, or drop the file on this page" aria-label="HTML" spellcheck="false" required></textarea><button class="line">Send</button></form>
+        </details>
       </div>
       <div id="queue" hidden><p></p><progress max="1" value="0"></progress><button class="plain">Stop</button></div>
       <p class="problem" role="alert"></p>
-      <details id="page"><summary>Send a web page (HTML)</summary>
-        <p class="quiet">Drop .html files here, or paste the code. Buttons and moving parts won't work on the Kindle.</p>
-        <div id="page-way"></div>
-        <form id="paste"><input name="title" maxlength="100" placeholder="Name" aria-label="Name" autocomplete="off" required>
-          <textarea name="html" rows="6" placeholder="Paste HTML" aria-label="HTML" spellcheck="false" required></textarea><button class="line">Send</button></form>
-      </details>
-      <p id="room" class="quiet" role="status"></p>
     </section>
+    <div id="room"></div>
     <div id="shelf-tabs" role="tablist" aria-label="Shelves"></div>
     <div id="tag-bar"><div id="tag-picks" class="picks" role="group" aria-label="Show a tag"></div>
       <div id="tag-tools" class="row" hidden><button type="button" id="tag-rename" class="plain">Rename</button><button type="button" id="tag-delete" class="plain">Delete tag</button></div>
       <form id="tag-form" hidden><input name="tag" maxlength="24" placeholder="Tag name" aria-label="Tag name" autocomplete="off" required><button class="line">Save</button><button type="button" class="plain">Cancel</button></form>
       <p class="problem" role="alert"></p></div>
     <section id="shelf"></section>
+    <details id="manga-part"><summary>How manga look on the Kindle</summary><div id="mangas"></div></details>
   </main>
 
   <main id="notes" hidden>
@@ -145,7 +151,9 @@
 
 </div>
 
-<dialog id="series"><div class="top"><h2></h2><button class="plain" data-close>Close</button></div><p class="quiet"></p><div id="view"></div><div class="chapters"></div><div id="turns"></div><div id="tags" hidden><h3>Tags</h3><div class="picks" role="group" aria-label="Tags"></div><form><input name="tag" maxlength="24" placeholder="New tag" aria-label="New tag" autocomplete="off" required><button class="line">Add</button></form><p class="problem" role="alert"></p><p class="quiet"></p></div><div id="fronts" hidden><h3>Cover</h3><div role="group" aria-label="Cover"></div><button class="line">Use my own picture</button><input type="file" accept="image/*" hidden><p class="problem" role="alert"></p></div><div class="row"></div></dialog>
+<dialog id="series"><div class="top"><h2></h2><button class="plain" data-close>Close</button></div><p class="quiet"></p><div class="chapters"></div>
+  <details id="series-more"><summary>More</summary><div id="view"></div><div id="turns"></div><div id="tags"><h3>Tags</h3><div class="picks" role="group" aria-label="Tags"></div><form><input name="tag" maxlength="24" placeholder="New tag" aria-label="New tag" autocomplete="off" required><button class="line">Add</button></form><p class="problem" role="alert"></p><p class="quiet"></p></div><div id="fronts" hidden><h3>Cover</h3><div role="group" aria-label="Cover"></div><button class="line">Use my own picture</button><input type="file" accept="image/*" hidden><p class="problem" role="alert"></p></div></details>
+  <div class="row"></div></dialog>
 
 <dialog id="settings">
   <div class="top"><h2>Settings</h2><button class="plain" data-close>Close</button></div>
@@ -154,15 +162,14 @@
   <div class="row"><button id="code">Connect a Kindle</button><button id="cancel" class="line">Disconnect it</button></div>
   <p id="shown" class="code"></p>
   <h3>Your calendar</h3>
-  <p class="quiet">Its events show up here and on the Kindle.</p>
   <p id="cal-state"></p>
   <div id="cal-have" class="row"><button type="button" id="cal-replace" class="line">Replace</button><button type="button" id="cal-remove" class="plain">Remove</button></div>
   <form id="calendar"><input name="url" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the calendar link" aria-label="Calendar link" required><button class="line">Save</button></form>
   <p id="cal-problem" class="problem" role="alert"></p>
-  <details><summary>Getting the link from iCloud</summary><ol class="steps"><li>Open the Calendar app on your iPhone.</li><li>Tap Calendars.</li><li>Tap the i next to a calendar.</li><li>Turn on Public Calendar.</li><li>Tap Share Link, then Copy, and paste it here.</li></ol><p class="quiet">Google and Outlook have a private .ics link in a calendar's settings.</p></details>
-  <p class="quiet">Anyone who has that link can read that calendar, so paste it only here. A separate calendar just for the Kindle is safest. Turning Public Calendar off stops the link.</p>
-  <h3>This site</h3>
-  <div class="row"><button id="backup" class="line">Download a backup</button><button id="logout" class="line">Sign out</button></div>
+  <details><summary>Where to find the link</summary><ol class="steps"><li>On your iPhone, open Calendar and tap Calendars.</li><li>Tap the i next to a calendar.</li><li>Turn on Public Calendar.</li><li>Tap Share Link, then Copy, and paste it here.</li></ol><p class="quiet">Google and Outlook have a private .ics link in a calendar's settings.</p><p class="quiet">Whoever has that link can read that calendar, so paste it only here. It is never shown again. Turning Public Calendar off stops it.</p></details>
+  <h3>This website</h3>
+  <p id="version"></p>
+  <div class="row"><button id="backup" class="line">Download a backup</button><button id="logout" class="line">Sign out</button><button id="logout-all" class="plain">Sign out everywhere</button></div>
   <p class="quiet links"><a href="/guide">Guide</a><a href="/?home">Homepage</a></p>
 </dialog>
 <div id="drop" hidden><p>Drop to send to your Kindle</p></div>

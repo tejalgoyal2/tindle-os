@@ -10,7 +10,7 @@ function draw() {
   $("#music-app input").placeholder = app ? "Client ID saved. Paste to change it" : "Client ID";
   $("#music-app input").required = !app;
   const song = now?.title && `${now.playing ? "Playing" : "Paused"}: ${now.title}${now.artist ? `, by ${now.artist}` : ""}${now.device ? `, on ${now.device}` : ""}`;
-  $("#music-now").textContent = !about ? "This needs the newer website." : !linked ? "" : song || (now ? "Nothing is playing right now." : "Connected to Spotify.");
+  $("#music-now").textContent = !linked ? "" : song || (now ? "Nothing is playing right now." : "Connected to Spotify.");
   problem.textContent = now?.error ?? problem.dataset.said ?? "";
 }
 async function load() {

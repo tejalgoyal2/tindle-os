@@ -82,12 +82,13 @@ export function understand(input, today, day = today) {
     const next = (name) => { const n = (DAYS.indexOf(name.toLowerCase()) + 1 - weekday(today) + 7) % 7; when = shift(today, n || 7); };
     const named = (d, m) => {
       const y = Number(today.slice(0, 4)), mm = MONTHS.indexOf(m.toLowerCase().slice(0, 3)) + 1;
-      if (d < 1 || d > new Date(y, mm, 0).getDate()) return false;
+      const days = (year) => new Date(year, mm, 0).getDate();
+      if (d < 1 || d > Math.max(days(y), days(y + 1))) return false;
       when = `${y}-${pad(mm)}-${pad(d)}`;
-      if (when < today) when = `${y + 1}-${pad(mm)}-${pad(d)}`;
+      if (when < today || d > days(y)) when = `${y + 1}-${pad(mm)}-${pad(d)}`;
     };
     const MO = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-    take(/\s(?:on )?(\d{4}-\d\d-\d\d)\s/, (m) => { when = m[1]; }) ||
+    take(/\s(?:on )?(\d{4}-\d\d-\d\d)\s/, (m) => { if (iso(date(m[1])) !== m[1]) return false; when = m[1]; }) ||
     take(/\stoday\s/i, () => { when = today; }) ||
     take(/\s(?:tomorrow|tmrw?|tmr)\s/i, () => { when = shift(today, 1); }) ||
     take(/\sin (\d{1,2}|a) (day|week)s?\s/i, (m) => { when = shift(today, (m[1] === "a" ? 1 : Number(m[1])) * (/week/i.test(m[2]) ? 7 : 1)); }) ||

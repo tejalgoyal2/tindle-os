@@ -45,6 +45,7 @@ function Series:compose()
     local s, W, M = self.series, self.W, self.M
     self:land(px(560), "series", 83, { low = 190, pitch = 84, tall = 0.9, melt = 90 })
     self:crumb(_("Library"))
+    self:corner()
     local cw, ch, top = px(256), px(384), px(108)
     self:rect(M - px(6), top - px(6), cw + px(12), ch + px(12), self.WHITE, 10)
     local front, chosen = Library.front(s)
@@ -52,7 +53,7 @@ function Series:compose()
     local missing = { s.items[1], Library.scan().by[chosen or ""] } -- a chosen chapter may not have its cover yet
     local x = M + cw + px(40)
     self:text(s.name, x, px(176), 68, { face = "display", color = self.SKY, width = W - M - x })
-    self:text(s.done .. " " .. _("of") .. " " .. #s.items .. " " .. _("read"), x, px(232), 36, { color = self.SKY })
+    self:text(s.done .. " " .. _("of") .. " " .. #s.items .. " " .. _("read") .. ", " .. Library.big(Library.weight(s)), x, px(232), 36, { color = self.SKY })
     local item = Library.continue(s)
     local started = s.done > 0 or (item.rec.read or 0) > 0
     self:button((started and _("Continue") or _("Start")) .. " " .. _("with") .. " " .. (item.label or "1"), x, px(270), W - M - x, px(104), "read", item, true, "i-book")

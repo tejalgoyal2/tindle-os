@@ -110,7 +110,7 @@ local function work(site, body, covers, wanted, tell, again)
         if fetch(at, site.key, Library.root() .. "/" .. relative, book.size) then
             if book.cover == 1 and fetch(at .. "/cover", site.key, Library.coverFile(Library.id(relative))) then table.insert(reply.covered, Library.id(relative)) end
             Link.call("POST", at .. "/got", site.key, "{}") -- only now may the website let go of its copy
-            reply.got[#reply.got + 1] = { name = book.name:gsub("%.%w+$", ""), series = book.shelf == "manga" and book.series or nil }
+            reply.got[#reply.got + 1] = { name = book.name:gsub("%.%w+$", ""), id = Library.id(relative), series = book.shelf == "manga" and book.series or nil }
         end
     end
     for _, id in ipairs(covers) do
@@ -202,6 +202,10 @@ end
 -- Trade the short code shown on the website for this Kindle's own key.
 function Sync.pair(url, code)
     url = url:gsub("%s", ""):gsub("/+$", "")
+    -- Without the lock (https) somebody on the same Wi-Fi could answer instead of your website. Only a
+    -- computer at home may do without.
+    local host = url:match("^http://([^/:]+)")
+    if host and not (host == "localhost" or host:match("^127%.") or host:match("^10%.") or host:match("^192%.168%.") or host:match("%.local$") or host == "host.docker.internal") then url = url:gsub("^http:", "https:") end
     if not url:match("^https?://") then url = "https://" .. url end
     local status, text = Link.call("POST", url .. "/api/pair", nil, json.encode({ ["for"] = "kindle", code = (code:upper():gsub("[^%w]", "")) }), nil, 20)
     if status ~= 200 then return false, status and "code" or "offline" end

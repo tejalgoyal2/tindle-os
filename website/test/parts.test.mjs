@@ -108,4 +108,50 @@ assert.equal(on(), "bar bar bar more off off", "what a Kindle has until you choo
 assert.equal(on({ music: "bar", claude: "bar" }), "bar bar bar more more more", "the bar holds three, in order");
 assert.equal(on({ habits: "off", music: "bar", words: "nonsense" }), "off bar bar more bar off");
 assert.deepEqual([tagName("  To   read "), tagName("a|b"), tagName("a:b"), tagName(""), tagName("x".repeat(25))], ["To read", null, null, null, null]);
+// Calendars as they really are: the last working day, a weekend away, and one event that makes no sense.
+{
+  const ics = (...events) => "BEGIN:VCALENDAR\n" + events.map((e) => `BEGIN:VEVENT\nUID:${e[0]}\nSUMMARY:${e[0]}\n${e.slice(1).join("\n")}\nEND:VEVENT`).join("\n") + "\nEND:VCALENDAR";
+  const got = readCalendar(ics(["pay", "DTSTART;VALUE=DATE:20260130", "RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1"], ["odd", "DTSTART:20261399T250000Z", "RRULE:FREQ=DAILY"],
+    ["trip", "DTSTART:20261204T200000Z", "DTEND:20261206T120000Z"], ["party", "DTSTART:20261211T200000Z", "DTEND:20261212T020000Z"]), "UTC", "2026-10-01", "2026-12-31");
+  const days = (uid) => got.filter((e) => e.uid === uid).map((e) => e.day + (e.time ? " " + e.time : ""));
+  assert.deepEqual(days("pay"), ["2026-10-30", "2026-11-30", "2026-12-31"]);
+  assert.deepEqual(days("trip"), ["2026-12-04 20:00", "2026-12-05", "2026-12-06"], "on every day it lasts");
+  assert.deepEqual(days("party"), ["2026-12-11 20:00"], "a late night is still one evening");
+}
+// A page built to keep a reader busy doesn't.
+{
+  const begun = Date.now();
+  readPage("<script".repeat(3e5), "https://example.com/"); readPage("<!--".repeat(5e5), "https://example.com/"); readPage('<a b="'.repeat(1e5), "https://example.com/");
+  assert.ok(Date.now() - begun < 4000, "took " + (Date.now() - begun) + " ms");
+}
+// Pictures for the Kindle's screen: the empty border goes, a full page doesn't, the size is exact.
+{
+  const { edges, fitted, inside, resize, tones } = await import("../public/greys.js");
+  const w = 400, h = 600, g = new Float32Array(w * h).fill(250);
+  for (let y = 50; y < 560; y++) for (let x = 30; x < 380; x++) g[y * w + x] = (x * 7 + y * 3) % 200;
+  g[5 * w + 200] = 0; // a speck of dust
+  const box = edges(g, w, h), near = (a, b) => assert.ok(Math.abs(a - b) <= 3, `${a} is not about ${b}`);
+  near(box.x, 28); near(box.y, 47); near(box.x + box.w, 382); near(box.y + box.h, 563);
+  const inner = inside(box, w, h); assert.ok(inner.x >= 30 && inner.y >= 50 && inner.x + inner.w <= 380 && inner.y + inner.h <= 560, "no hair of the border");
+  const full = Float32Array.from({ length: w * h }, (_, i) => (i * 31) % 256); assert.deepEqual({ ...edges(full, w, h), tone: 0 }, { x: 0, y: 0, w, h, tone: 0 }, "a picture without a border keeps all of itself");
+  const blank = edges(new Float32Array(w * h).fill(255), w, h); assert.ok(blank.w > w / 2 && blank.h > h / 2, "an empty page is still a page");
+  for (const fill of [true, false]) { const out = fitted(g, w, h, 127, 170, { fill, contrast: 0.2 }); assert.equal(out.length, 127 * 170); assert.ok(out.every((v) => v >= 0 && v <= 15)); }
+  const flat = resize(new Float32Array(90 * 70).fill(99), 90, 70, { x: 0, y: 0, w: 90, h: 70 }, 31, 200); assert.ok(flat.every((v) => Math.abs(v - 99) < 0.01), "an even grey stays even, smaller and bigger");
+  const t = tones(Float32Array.from({ length: 1000 }, (_, i) => 60 + (i % 100)), {}); assert.ok(Math.min(...t) < 0.3 && Math.max(...t) > 14.7, "stretched from ink to paper");
+}
+// Comics: a zip others can open, chapters found in a volume, and files that aren't what they say.
+{
+  const { chapters, pack, sound, unzip } = await import("../public/files.js");
+  const z = await pack([{ name: "0001.jpg", blob: new Blob(["one"]) }, { name: "seite ü.jpg", blob: new Blob(["zwei"]) }]);
+  writeFileSync(join(dir, "z.cbz"), Buffer.from(await z.arrayBuffer())); execFileSync("unzip", ["-tq", join(dir, "z.cbz")]);
+  const back = await unzip(z); assert.deepEqual(back.names, ["0001.jpg", "seite ü.jpg"]); assert.equal(await new Blob([await back.read("seite ü.jpg")]).text(), "zwei");
+  const says = (names) => chapters(names).map((c) => `${c.label}:${c.pages.length}`).join(" ");
+  assert.equal(says(["V01/A - c001 - p2.jpg", "V01/A - c001 - p1.jpg", "V01/A - c002 - p3.jpg", "V01/info.xml", "__MACOSX/V01/._A - c001 - p1.jpg"]), "1:2 2:1");
+  assert.equal(says(["Chapter 10/01.png", "Chapter 9/01.png", "Chapter 9.5/01.png"]), "9:1 9.5:1 10:1");
+  assert.equal(says(["01.jpg", "02.jpg"]), "null:2", "no names, one piece"); assert.equal(says(["a cover.jpg", "c1/01.jpg", "c2/01.jpg"]), "1:2 2:1", "the cover goes with the first"); assert.equal(says([...Array(9)].map((_, i) => `a${i}.jpg`).concat("c1/01.jpg", "c2/01.jpg")), "null:11", "many pages that belong nowhere keep it whole"); assert.equal(says(["c1/1.jpg", "c1/2.jpg"]), "null:2", "one chapter is one piece");
+  const file = (name, text) => new File([text], name);
+  assert.deepEqual(await Promise.all([file("a.cbz", "PK\x03\x04"), file("a.cbz", "Rar!"), file("a.pdf", "%PDF-1.7"), file("a.epub", "hello"), file("a.cbz", ""), file("a.txt", "anything")].map(sound)), [true, false, true, false, false, true]);
+}
+// The 29th of February waits for a year that has one.
+assert.equal(understand("birthday 29 feb", "2027-03-05").day, "2028-02-29"); assert.equal(understand("pay 2026-02-31", "2026-01-05").day === "2026-02-31", false);
 console.log("parts good");

@@ -8,6 +8,8 @@ A look is a table:
   hill(h, near, o)  change how a hill is shaded        after(bb, o, far, weeks, k)  draw on top of it
   today(...)        what stands on today               grows   whether trees fit here
   paper             drawn flat like a page: then paint(bb, o) and day(page, o, d, ...) do the work
+    ink             how light its words are, when it's a dark page
+    key(o)          what else its picture depends on     asleep(p, now)  its own sleeping screen
 ]]
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")

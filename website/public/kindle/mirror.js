@@ -10,7 +10,7 @@ const table = (o) => new Table(null, [["all", toLua(o)]]);
 const from = (map) => Object.fromEntries([...map].map(([k, v]) => [k, { ...v }]));
 
 // KOReader's own names for how a page looks.
-export const readerOf = (r = {}) => [["copt_font_size", r.size ?? 22], ["copt_line_spacing", r.lines ?? 100], ["copt_h_page_margins", new Table([r.margins ?? 10, r.margins ?? 10])], ["reader_footer_mode", r.footer === false ? 0 : 1], ["vocabulary_builder", new Table(null, [["enabled", r.words === true]])], ["auto_suspend_timeout_seconds", 900]];
+export const readerOf = (r = {}) => [["copt_font_size", r.size ?? 22], ["copt_line_spacing", r.lines ?? 100], ["copt_h_page_margins", new Table([r.margins ?? 10, r.margins ?? 10])], ["reader_footer_mode", r.footer === false ? 0 : 1], ["tindle_line", r.line !== false], ["vocabulary_builder", new Table(null, [["enabled", r.words === true]])], ["auto_suspend_timeout_seconds", 900]];
 
 async function pictures(wanted) {
   const got = new Map();
@@ -26,7 +26,7 @@ export async function mirror({ book, about }) {
     // The website doesn't know the whole path, so every file gets one here, and its id is made from that.
     const relative = `${SHELF[b.shelf] ?? "Books"}/${b.series ? b.series + "/" : ""}${b.name}`, path = bytes(ROOT + relative), id = md5(bytes(relative)).slice(0, 16), set = b.shelf === "manga" ? b.series ?? b.title : null;
     if (files[path]) continue;
-    files[path] = { data: "", size: 1e6, at: 1 }; books[id] = { ...b }; names.set(path, b); moved.set(old, id);
+    files[path] = { data: "", size: b.size > 0 ? b.size : 1e6, at: 1 }; books[id] = { ...b }; names.set(path, b); moved.set(old, id);
     if (old === about.device?.reading) last = path;
     if (drawn.has(old) && wanted.size < 30 && (set ? !sets.has(set) || old === about.device?.reading : true)) { wanted.set(id, "/api/covers/" + old); if (set) sets.add(set); }
   }
@@ -44,7 +44,7 @@ export async function mirror({ book, about }) {
     reader: new Table(null, [["home_dir", "/mnt/us/documents"], ...(last ? [["lastfile", last]] : []), ...readerOf(book.s.get("reading"))]),
   });
   return {
-    settings, files, battery: about.device?.battery, site: location.host, synced: Math.floor((about.kindle?.seen ?? Date.now()) / 1000), sync: () => [],
+    settings, files, build: about.device?.build ?? about.build, battery: about.device?.battery, site: location.host, synced: Math.floor((about.kindle?.seen ?? Date.now()) / 1000), sync: () => [],
     live: (path) => (path === "claude" ? about.usage ?? null : undefined),
     book: (file) => { const b = names.get(bytes(file)); return b ? { title: b.title ?? b.name, by: b.author, text: ["This is a copy of your Kindle, so the book itself stays over there. Everything around it works, though."] } : sample.book(SAMPLE); },
     covers(id, { pad }) { const img = got.get(id); if (!img) return null; const c = pad(img.naturalWidth, img.naturalHeight); c.drawImage(img, 0, 0); return c; },

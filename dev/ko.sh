@@ -3,6 +3,7 @@
 #   ko.sh up            start the container (KO_DIR = unpacked KOReader, KO_OUT = work folder, KO_PLUGIN = another copy of the plugin, KO_MORE = extra docker options)
 #   ko.sh start|stop    start or stop KOReader inside it
 #   ko.sh test          check the plugin's rules
+#   ko.sh lua CODE      run Lua inside it
 #   ko.sh tap X Y       tap; ko.sh shot NAME  save KO_OUT/shots/NAME.png; ko.sh log  recent log
 set -e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,6 +42,9 @@ test)  # always this folder's code, whatever copy KOReader is running
   done
   node "$HERE/website/pack.mjs" tested  # from here on this exact version may be published
   ;;
+lua)  # run a piece of Lua inside the KOReader that is open: ko.sh lua 'return 1 + 1' (needs dev/test/remote.lua in its patches folder)
+  rm -f "$KO_OUT/said"; printf '%s' "$2" >"$KO_OUT/cmd.tmp"; mv "$KO_OUT/cmd.tmp" "$KO_OUT/cmd.lua"
+  for _ in $(seq 1 ${3:-60}); do [ -f "$KO_OUT/said" ] && { cat "$KO_OUT/said"; exit 0; }; sleep 0.1; done; echo "no answer" ;;
 log) docker exec $C tail -n "${2:-30}" /ko/out/ko.log ;;
-*) sed -n 2,7p "$0" ;;
+*) sed -n 2,8p "$0" ;;
 esac

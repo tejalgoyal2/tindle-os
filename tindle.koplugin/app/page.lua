@@ -134,6 +134,33 @@ function Page:crumb(name)
     self:hit(0, 0, px(440), px(100), "back")
 end
 
+-- Top right on every page: how full the battery is, and beside it the way straight back into what
+-- you're reading. `label` and `what` make that something else.
+function Page:corner(label, what, icon)
+    local power, W, M, ink = Device:getPowerDevice(), self.W, self.M, self.SKY
+    local full = tonumber(power:getCapacity()) or 0
+    self:frame(W - M - px(46), px(41), px(40), px(24), 3, 6, ink)
+    self:rect(W - M - px(5), px(47), px(5), px(12), ink)
+    self:rect(W - M - px(40), px(47), px(28) * full / 100, px(12), ink)
+    local x = W - M - px(58)
+    x = x - self:text(full .. "%", x, px(64), 30, { align = "right", color = ink })
+    self:hit(x - px(8), 0, W - x + px(8), px(100), "power")
+    local busy = self.app:busy()
+    if busy then self:text(busy, x - px(28), px(64), 32, { align = "right", color = ink, width = px(420) }) return end
+    if not label then
+        local book = self.app:currentBook()
+        if not book then return end
+        label = (book.title:match("^(.-):%s") or book.title) .. (book.label and " " .. book.label or "")
+    end
+    local tw = self:text(label, 0, 0, 32, { measure = true, width = px(340) })
+    local w = tw + px(86)
+    x = x - px(28) - w
+    self:frame(x, px(24), w, px(58), 3, 29, ink)
+    self:icon(icon or "i-book", x + px(38), px(53), 34, ink.a)
+    self:text(label, x + px(64), px(64), 32, { color = ink, width = px(340) })
+    self:hit(x - px(14), 0, w + px(22), px(100), what or "resume")
+end
+
 -- Controls ---------------------------------------------------------------------------------
 
 -- Ten blocks and the number, with one less and one more at the ends. Every tap asks for a whole
@@ -185,13 +212,14 @@ end
 -- so a page can stand something of its own on it.
 function Page:land(h, name, seed, o)
     o = o or {}
+    if o.moon and h < px(320) then o.moon = { 0.88, 172, 34 } end -- below the corner, right of the name
     local now = os.date("*t")
     local hour = Scene.hour(now.hour)
     local dark = hour == "night" or hour == "dusk"
     local land = { W = self.W, M = self.M, H = h, year = seed, look = require("tindle/looks").now(), month = 1, weeks = o.weeks or 2, first = h - px(o.low or 132), pitch = px(o.pitch or 58), hour = hour, tall = o.tall or 0.62, melt = o.melt or 62,
         cold = now.month > 10 or now.month < 4, day = 0, moon = dark and Scene.moon(os.time()) or nil, moon_x = o.moon and math.floor(self.W * o.moon[1]), moon_y = o.moon and px(o.moon[2]), moon_r = o.moon and px(o.moon[3]) }
-    -- Where the land is pale, it begins below the page's name, which is as light as it is at night.
-    if h < px(300) and require("tindle/looks").get(land.look).pale then land.first, land.weeks = math.max(land.first, math.floor(h * 0.76)), 1 end
+    -- On a short header nothing may run through the page's name, so the land stays low, under it.
+    if h < px(320) then land.first, land.weeks, land.tall = h - px(o.low and o.low > 140 and 84 or 42), 1, 0.2 end
     land.crests = Scene.paint(self.bb, land, name)
     self.SKY = Scene.ink(hour, land.look)
     return land
@@ -200,7 +228,7 @@ end
 function Page:plant(land, name, along, size, week, tone, flip)
     if not require("tindle/looks").get(land.look).grows then return end
     local x = land.W * along
-    Scene.stand(self.bb, name, x, land.crests[week or #land.crests][math.floor(x)] + px(5), px(size), tone or 0x4A, 250, flip)
+    Scene.stand(self.bb, name, x, land.crests[math.min(week or 9, #land.crests)][math.floor(x)] + px(5), px(size), tone or 0x4A, 250, flip)
 end
 function Page:header(title, name, seed, h, from, o)
     local land = self:land(h, name, seed, o)
@@ -208,6 +236,7 @@ function Page:header(title, name, seed, h, from, o)
     if from then self:crumb(from) end
     while size > 48 and self:text(title, 0, 0, size, { face = "display", measure = true }) > room do size = size - 6 end
     self:text(title, self.M - px(3), px(from and 156 or 124), size, { face = "display", color = self.SKY, width = room })
+    self:corner()
     return land
 end
 -- For a page that may live under More: where its way back goes, if it needs one.
@@ -278,6 +307,8 @@ function Page:onCloseWidget()
     end
 end
 function Page:shut() UIManager:close(self) end
+-- Wi-Fi or a sync has something new to say: only the corner changes.
+function Page:refreshStatus() if self.place then self:refresh(self.W / 3, 0, self.W * 2 / 3, px(110)) end end
 
 function Page:whatIsAt(ges)
     for i = #(self.hits or {}), 1, -1 do
@@ -304,6 +335,8 @@ function Page:onTap(_, ges)
     local h = self:whatIsAt(ges)
     if not h then return true end
     if h.what == "back" then self:safely(self.back)
+    elseif h.what == "resume" then self:safely(function() self.app:resume() end)
+    elseif h.what == "power" then self:safely(function() self.app:go("setup", { what = "system" }) end)
     elseif h.what == "go" then if h.arg ~= self.place or self.deep then self:safely(function() self.app:go(h.arg) end) end
     else self:safely(self.tapped, h.what, h.arg, ges) end
     return true

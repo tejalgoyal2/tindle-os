@@ -14,15 +14,46 @@ export const decode = (s) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (all, e) => 
 });
 const escape = (s) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+// The first so many bytes of an answer, without waiting for the rest.
+export async function take(r, most) {
+  const parts = [], from = r.body?.getReader();
+  let size = 0;
+  while (from && size < most) {
+    const { done, value } = await from.read();
+    if (done) break;
+    parts.push(value); size += value.length;
+  }
+  from?.cancel().catch(() => {});
+  const out = new Uint8Array(Math.min(size, most));
+  let at = 0;
+  for (const p of parts) { out.set(p.subarray(0, out.length - at), at); at += Math.min(p.length, out.length - at); }
+  return out;
+}
+
+// Everything that's never read out. Each kind is looked for from left to right just once, so a page that
+// opens a thousand of them and closes none doesn't keep us busy.
+function strip(html) {
+  const low = html.replace(/[A-Z]+/g, (s) => s.toLowerCase()), never = new Set(), open = /<!--|<!\[cdata\[|<(script|style|noscript|svg|template)\b/g;
+  let out = "", at = 0;
+  for (let m; (m = open.exec(low)); ) {
+    const end = m[1] ? "</" + m[1] : m[0] === "<!--" ? "-->" : "]]>";
+    const found = never.has(end) ? -1 : low.indexOf(end, m.index + m[0].length);
+    if (found < 0) { never.add(end); continue; }
+    const after = m[1] ? low.indexOf(">", found) + 1 || low.length : found + 3;
+    out += html.slice(at, m.index);
+    open.lastIndex = at = after;
+  }
+  return out + html.slice(at);
+}
+
 function parse(html) {
   const root = { tag: "#root", attrs: {}, kids: [] };
   let at = root;
-  const token = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1\s*>|<(\/?)([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|([^<]+|<)/gi;
-  for (const m of html.matchAll(token)) {
-    if (m[5]) { at.kids.push({ text: decode(m[5]) }); continue; }
-    if (!m[3]) continue;
-    const tag = m[3].toLowerCase();
-    if (m[2]) {
+  const token = /<(\/?)([a-z][\w:-]*)((?:"[^"]{0,4000}"|'[^']{0,4000}'|[^'"<>]){0,2000})>|([^<]+|<)/gi;
+  for (const m of strip(html).matchAll(token)) {
+    if (m[4]) { at.kids.push({ text: decode(m[4]) }); continue; }
+    const tag = m[2].toLowerCase();
+    if (m[1]) {
       for (let n = at; n !== root; n = n.up) if (n.tag === tag) { at = n.up; break; }
       continue;
     }
@@ -30,10 +61,10 @@ function parse(html) {
     if (at.tag === "p" && BLOCK.has(tag)) at = at.up;
     if (at.tag === "li" && tag === "li") at = at.up;
     const attrs = {};
-    for (const a of m[4].matchAll(/([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) attrs[a[1].toLowerCase()] = decode(a[2] ?? a[3] ?? a[4] ?? "");
+    for (const a of m[3].matchAll(/([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) attrs[a[1].toLowerCase()] = decode(a[2] ?? a[3] ?? a[4] ?? "");
     const node = { tag, attrs, kids: [], up: at };
     at.kids.push(node);
-    if (!VOID.has(tag) && !m[4].endsWith("/")) at = node;
+    if (!VOID.has(tag) && !m[3].endsWith("/")) at = node;
   }
   return root;
 }
@@ -138,16 +169,17 @@ const TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "im
 export async function bind(page, url, get) {
   const pictures = [];
   let body = page.body;
-  const loaded = await Promise.all(page.images.map(async (src, i) => {
-    if (i >= 15) return null;
+  const load = async (src, i) => {
     try {
       const r = await get(src);
       const type = r.headers.get("content-type")?.split(";")[0];
-      if (!r.ok || !TYPES[type]) return null;
-      const data = new Uint8Array(await r.arrayBuffer());
+      if (!r.ok || !TYPES[type] || Number(r.headers.get("content-length")) >= 3e6) { r.body?.cancel().catch(() => {}); return null; }
+      const data = await take(r, 3e6);
       return data.length < 3e6 ? { name: `image-${i + 1}.${TYPES[type]}`, type, data } : null;
     } catch { return null; }
-  }));
+  };
+  const loaded = [];
+  for (let i = 0; i < Math.min(15, page.images.length); i += 3) loaded.push(...await Promise.all(page.images.slice(i, i + 3).map((src, n) => load(src, i + n)))); // three at a time
   page.images.forEach((_, i) => {
     const p = loaded[i], tag = new RegExp(`<img src="image-${i + 1}"([^>]*)/>`);
     body = p ? body.replace(tag, (_all, rest) => `<img src="${p.name}"${rest}/>`) : body.replace(tag, "");

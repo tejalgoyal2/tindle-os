@@ -60,8 +60,27 @@ function Guard.renew()
     if UIManager._gated_quit then UIManager._gated_quit = empty end
 end
 
+-- Every way out of KOReader passes one of these: its menus, a gesture, its own warnings. Whoever takes
+-- one means it, so the net above lets go, and Tindle puts its own page and timers away first. While a
+-- page of ours stayed up, KOReader waited behind it for ever.
+function Guard.doors()
+    on.doors = on.doors or {}
+    for _, name in ipairs{ "apps/filemanager/filemanagermenu", "apps/reader/modules/readermenu" } do
+        local Menu = package.loaded[name]
+        if type(Menu) == "table" and Menu.exitOrRestart then
+            on.doors[name] = on.doors[name] or Menu.exitOrRestart
+            Menu.exitOrRestart = function(...)
+                on.leaving = true
+                if on.goodbye then on.goodbye() end
+                return on.doors[name](...)
+            end
+        end
+    end
+end
+
 function Guard.install()
     if not Guard.fresh then Guard.fresh = true; Guard.renew() end
+    Guard.doors()
     if on.guarded then return end
     on.guarded = true
     local falls = {}

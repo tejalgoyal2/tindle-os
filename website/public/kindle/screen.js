@@ -71,7 +71,7 @@ function pens(covers) {
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
 
 // Put a working Kindle in `box`. Gives back what you can do with it from outside.
-export async function kindle(box, { settings, files = {}, covers, book, sync, site, synced, look, battery, label = "Tindle OS, running. Tap it.", wide, still } = {}) {
+export async function kindle(box, { settings, files = {}, covers, book, sync, site, synced, build, battery, label = "Tindle OS, running. Tap it.", wide, still } = {}) {
   await load();
   const width = Math.max(480, Math.min(1272, Math.round((wide ?? box.clientWidth) * Math.min(3, devicePixelRatio || 1)))), W = width - (width % 2), H = Math.round((W * 1696) / 1272);
   const canvas = el("canvas", { width: W, height: H, tabIndex: 0 }), glass = el("div", { className: "glass" }), ring = el("i", { className: "ring", hidden: true });
@@ -109,12 +109,12 @@ export async function kindle(box, { settings, files = {}, covers, book, sync, si
   }
   let hush = 0;
   const machine = koreader({
-    W, H, battery, code, lookCode, site, synced, sync, book, settings, draw: pens(covers),
+    W, H, battery, build, code, lookCode, site, synced, sync, book, settings, draw: pens(covers),
     files: new Map([...Object.entries(own).map(([k, v]) => ["/tindle/app/" + k, { data: v, at: 1 }]), ...Object.entries(files)]),
     later: (f, ms) => setTimeout(f, ms), never: clearTimeout,
     show: (bb, f) => { if (hush) return; if (still) { if (night !== f.night) { night = f.night; tones(); } lay(bb.d, all); before.set(bb.d); changed?.(); return; } line.push({ ...f, d: bb.d.slice() }); if (line.length > 6) line.splice(0, line.length - 6); if (!busy) play(); changed?.(); },
     light: (l, w) => { light = l; warm = w; tones(); lay(before, all); },
-    dialog, restart: () => { machine.start(); }, say: () => dialog({ text: "On a real Kindle this closes Tindle OS and shows the Kindle's own screen. Here, there's nowhere else to go.", buttons: [] }, () => {}),
+    dialog, restart: () => { machine.start(); }, say: () => { const away = dialog({ text: "On a real Kindle this closes Tindle OS and shows the Kindle's own screen. Here, there's nowhere else to go.", buttons: [] }, () => { away(); machine.start(); }); },
     trouble: (e) => { box.dataset.trouble = String(e?.message ?? e).slice(0, 300); },
   });
   let changed = null;

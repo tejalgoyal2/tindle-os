@@ -1,4 +1,9 @@
 [
+  { "id": "moons", "title": "Moons", "says": "Every day under the moon it really has. Asleep, the whole month is a ring." },
+  { "id": "manga", "title": "Manga", "says": "Every week is a slanted panel, and today is where the action is." },
+  { "id": "metro", "title": "Metro", "says": "The month as a transit map: a line for every week, a stop for every day." },
+  { "id": "plum", "title": "Plum", "says": "An ink painting. One blossom opens for every day that goes by." },
+  { "id": "pulse", "title": "Pulse", "says": "Fine lines that rise on the days you read." },
   { "id": "sea", "title": "Sea", "says": "A row of waves for every week, and a small boat on today." },
   { "id": "rooftops", "title": "Rooftops", "says": "A quiet street of roofs for every week. The cat knows which one is today." },
   { "id": "clouds", "title": "Clouds", "says": "Weeks of cloud with the mountains sticking out, and a balloon over today." },

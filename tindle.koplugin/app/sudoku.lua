@@ -192,7 +192,7 @@ function Sudoku:compose()
         if n > 0 then
             local fixed = g.given[i] > 0
             local wrong = not fixed and n ~= g.answer[i]
-            self:text(tostring(n), x + CELL / 2, y + CELL / 2 + px(26), 72, { align = "center", bold = fixed, face = not fixed and "display" or nil, color = fixed and self.INK or wrong and self.GREY or Blitbuffer.Color8(0x33) })
+            self:text(tostring(n), x + CELL / 2, y + CELL / 2 + px(26), 72, { align = "center", bold = fixed, color = wrong and self.GREY or self.INK }) -- one typeface for every number: heavy came with the puzzle, light is yours
             if wrong then Scene.stroke(self.bb, { { x + px(26), y + CELL - px(26) }, { x + CELL - px(26), y + px(26) } }, px(5), 0x11, i, px(1.5)) end
         else
             local notes = g.notes[i] or 0
@@ -265,7 +265,7 @@ function Sudoku:below(y, digit)
         local x, n = X0 + (v - 1) * CELL, math.max(0, left[v])
         local locked = self.lock == v
         if n > 0 or locked then self:rect(x + px(4), y, CELL - px(8), px(118), locked and self.SLATE or digit == v and self.PALE or self.MIST, 22) end
-        self:text(tostring(v), x + CELL / 2, y + px(62), 60, { align = "center", face = "display", color = locked and self.WHITE or n == 0 and self.PALE })
+        self:text(tostring(v), x + CELL / 2, y + px(62), 60, { align = "center", color = locked and self.WHITE or n == 0 and self.PALE })
         -- How many are still to come: a little box that empties as you go.
         if n > 0 then for k = 0, 8 do
             local on = k < n

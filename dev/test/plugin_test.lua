@@ -194,15 +194,15 @@ Store.put("s", "calendar", {})
 local Prefs = require("tindle/prefs")
 do
     local real, set = G_reader_settings, {}
-    G_reader_settings = { readSetting = function(_, k) return set[k] end, saveSetting = function(_, k, v) set[k] = v end, isFalse = function(_, k) return set[k] == false end, isTrue = function(_, k) return set[k] == true end, delSetting = function(_, k) set[k] = nil end, flush = function() end }
+    G_reader_settings = { readSetting = function(_, k) return set[k] end, saveSetting = function(_, k, v) set[k] = v end, isFalse = function(_, k) return set[k] == false end, isTrue = function(_, k) return set[k] == true end, nilOrTrue = function(_, k) return set[k] ~= false end, delSetting = function(_, k) set[k] = nil end, flush = function() end }
     Store.settings.reading, Store.settings.sleep = nil, { show = "month", at = 500 }
     Prefs.tell()
     is(Store.settings.reading.size .. "|" .. Store.settings.reading.at, "22|1", "what it merely has is told with an old date")
     is(Store.settings.sleep.after .. "|" .. Store.settings.sleep.at .. "|" .. Store.settings.sleep.show, "900|500|month", "new questions don't make an old answer newer")
-    is(Store.accept({}, { rev = 5, changes = { { key = "s:reading", at = 900, data = { size = 33, lines = 90, footer = false, margins = "wide", clean = -4 } } } }), 1, "a choice from the website arrives")
+    is(Store.accept({}, { rev = 5, changes = { { key = "s:reading", at = 900, data = { size = 33, lines = 90, footer = false, line = false, margins = "wide", clean = -4 } } } }), 1, "a choice from the website arrives")
     Prefs.apply()
     is(set.copt_font_size .. "|" .. set.copt_line_spacing .. "|" .. set.reader_footer_mode, "33|90|0", "and KOReader has it")
-    is(set.copt_h_page_margins, nil, "nonsense is left alone")
+    is(set.tindle_line, false, "no line at the bottom, as asked"); is(set.copt_h_page_margins, nil, "nonsense is left alone")
     Store.settings.reading.margins, Store.settings.reading.clean = nil, nil
     Store.accept({}, { rev = 6, changes = { { key = "s:sleep", at = 950, data = { show = "month", after = 300 } } } })
     Prefs.tell() -- came in while an older version was running, which didn't know what to do with it
@@ -625,7 +625,7 @@ do
     local wanted
     local function show(style, fronts, at_)
         Store.settings.manga = style and { style = style, fronts = fronts, at = at_ } or nil
-        local page = setmetatable({ W = 1272, H = 1696, M = 48, hits = {}, bb = BB.new(1272, 1696, BB.TYPE_BB8), app = { fill = function(_, items) wanted = items end } }, { __index = Shelves })
+        local page = setmetatable({ W = 1272, H = 1696, M = 48, hits = {}, bb = BB.new(1272, 1696, BB.TYPE_BB8), app = { fill = function(_, items) wanted = items end, busy = function() end, currentBook = function() end } }, { __index = Shelves })
         page:setup()
         drawn = {}
         page:compose()
@@ -686,6 +686,50 @@ do
     is(#share, 1 + 6 + 6, "six at most of each"); is(firsts[share[1]] and firsts[share[2]] and firsts[share[3]], true, "every series' first before the rest")
     os.remove(Library.coverFile(picture))
     Store.settings.manga = nil
+end
+
+-- Memory: one chapter's worth of drawn pages, let go when it closes, and an alarm that cleans up first
+do
+    local Room, Facts = require("tindle/room"), require("tindle/facts")
+    is(Room.held() + Room.clear(), 0, "no store of pages, nothing to let go")
+    local held, room = 90e6, nil
+    package.loaded["document/doccache"] = { size = 500e6, cache = { resize_bytes = function(_, n) room = n; held = math.min(held, n) end, used_size = function() return held end }, clear = function() held = 0 end }
+    Room.limit(); is(room, Room.MOST, "the store gets a fixed size"); room = nil; Room.limit(); is(room, nil, "once")
+    is(Room.clear(), Room.MOST, "a closed chapter leaves"); is(Room.held(), 0, "all of it")
+    local real, own, asked, order = Facts.memory, 50, 0, {}
+    Facts.memory = function() return 1, 1, own * 1048576 end
+    local alarm = { memory_threshold = 100, stopMemoryChecker = function() end, startMemoryChecker = function() end, checkHighMemoryUsage = function() asked = asked + 1; order[#order + 1] = held end }
+    Room.watch{ devicestatus = alarm }; Room.watch{ devicestatus = alarm }; Room.watch{}
+    held = 20e6; alarm.checkHighMemoryUsage(); is(asked .. "|" .. held, "1|20000000", "with room to spare nothing is let go, and KOReader still looks")
+    own = 95; alarm.checkHighMemoryUsage(); is(asked .. "|" .. order[2], "2|0", "close to the limit Tindle cleans up before KOReader looks")
+    Facts.memory = real; package.loaded["document/doccache"] = nil
+end
+
+-- The line at the bottom of a page
+do
+    local Line, BB, real = require("tindle/line"), require("ffi/blitbuffer"), G_reader_settings
+    local want, page = true, 1
+    G_reader_settings = { nilOrTrue = function() return want end }
+    local ui = { document = { getPageCount = function() return 11 end }, getCurrentPage = function() return page end, paging = true, view = { inverse_reading_order = false } }
+    is(Line.along(ui), 0, "the first page"); page = 6; is(Line.along(ui), 0.5, "halfway"); page = 11; is(Line.along(ui), 1, "the last page")
+    page = nil; is(Line.along(ui), nil, "a book still opening has none"); page = 6
+    local function tones() local bb = BB.new(100, 60, BB.TYPE_BB8); bb:fill(BB.COLOR_WHITE); setmetatable({ ui = ui }, Line):paintTo(bb, 0, 0); local a, b, c = bb:getPixel(20, 59):getColor8().a, bb:getPixel(80, 59):getColor8().a, bb:getPixel(20, 40):getColor8().a; bb:free(); return a .. "|" .. b .. "|" .. c end
+    is(tones(), "68|187|255", "dark behind you, pale ahead, the page untouched"); ui.view.inverse_reading_order = true; is(tones(), "187|68|255", "from the right in manga")
+    want = false; is(tones(), "255|255|255", "switched off, it isn't there")
+    G_reader_settings = real
+end
+
+-- Every way out of KOReader goes past Tindle once
+do
+    local Guard, left, exits = require("tindle/guard"), 0, 0
+    local menus = {}
+    for _, name in ipairs{ "apps/filemanager/filemanagermenu", "apps/reader/modules/readermenu" } do menus[name] = { exitOrRestart = function() exits = exits + 1; return "gone" end }; package.loaded[name] = menus[name] end
+    local was = on.goodbye; on.goodbye = function() left = left + 1 end
+    Guard.doors(); Guard.doors()
+    for _, menu in pairs(menus) do on.leaving = nil; menu:exitOrRestart() end
+    is(left .. "|" .. exits, "2|2", "once each, and KOReader still does the leaving"); is(on.leaving and true, true, "and it's known that we're leaving")
+    on.goodbye, on.leaving = was, nil
+    for name in pairs(menus) do package.loaded[name] = nil end
 end
 
 os.execute("rm -r " .. dir)

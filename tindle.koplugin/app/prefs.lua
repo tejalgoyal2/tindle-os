@@ -39,6 +39,7 @@ local FIELDS = {
             get = function() return (G_reader_settings:readSetting("reader_footer_mode") or 1) ~= 0 end,
             set = function(v) Prefs.footer(); G_reader_settings:saveSetting("reader_footer_mode", v and 1 or 0) end,
         },
+        line = { get = function() return G_reader_settings:nilOrTrue("tindle_line") end, set = function(v) G_reader_settings:saveSetting("tindle_line", v) end },
         clean = { get = function() return (UIManager:getRefreshRate()) end, set = function(v) UIManager:setRefreshRate(v, v) end },
         dark = {
             low = 0, high = 3,
@@ -70,7 +71,7 @@ local FIELDS = {
         },
         own = {
             get = function() return not Store.file:isFalse("sleep_screen") end,
-            set = function(v) local Sleep = require("tindle/sleep"); if v then Sleep.turnOn(); Sleep.prepare(true) else Sleep.turnOff() end end,
+            set = function(v) local Sleep = require("tindle/sleep"); if v then Sleep.turnOn(); Sleep.prepare() else Sleep.turnOff() end end,
         },
     },
 }

@@ -1,7 +1,7 @@
 // The land in colour. Its lines come from the Kindle's own code (kindle/still.js), so the same month
-// has the same hills on both. Here it gets colour, weather, and trees that come up when you finish something.
-import { extras, isPaper, lines } from "./kindle/still.js";
-export { isPaper };
+// has the same hills on both. Here it gets colour and weather.
+import { extras, isNight, isPaper, lines } from "./kindle/still.js";
+export { isNight, isPaper };
 const { floor, max, min, sin, exp, sqrt, PI, cos } = Math;
 
 const dice = (seed) => { let s = (seed * 7919 + 104729) % 2147483647; return () => (s = (s * 48271) % 2147483647) / 2147483647; };
@@ -11,8 +11,6 @@ export function shape(o) {
 }
 
 export const hourOf = (h) => (h < 5 || h >= 20 ? "night" : h < 8 ? "dawn" : h < 17 ? "day" : "dusk");
-// Is it light or dark behind the numbers on this hill?
-export const isDark = (o, near) => { if (isPaper(o.look)) return o.colours.paper[0] < 90; const [tone, mist] = pair(o, near), [r, g, b] = mix(mist, tone, 0.42); return 0.3 * r + 0.59 * g + 0.11 * b < 122; };
 export const moonOf = (ms) => ((((ms / 1000 - 947182440) / 86400 / 29.530588853) % 1) + 1) % 1;
 const seasonOf = (m) => (m < 3 || m === 12 ? "winter" : m < 6 ? "spring" : m < 9 ? "summer" : "autumn");
 
@@ -41,28 +39,6 @@ export function colours(hour, month, paper, look) {
   const [top, low, cast, much, ink] = SKY[hour], [far, near, tree] = LAND[LAND[look] ? look : seasonOf(month)].map(rgb), c = rgb(cast), p = rgb(paper);
   return { top: rgb(top), low: rgb(low), far: mix(far, c, much + 0.15), near: mix(near, c, much * 0.35), tree: p[0] < 90 ? mix(tree, mix(far, c, 0.2), 0.55) : mix(tree, c, much * 0.2), haze: mix(rgb(low), far, 0.12), paper: p, ink };
 }
-
-// Trees come from the Kindle's own drawings: black takes the tone, white the light.
-const files = new Map(), cut = new Map();
-const load = (name) => files.get(name) ?? files.set(name, new Promise((yes) => { const i = new Image(); i.onload = () => yes(i); i.onerror = () => yes(null); i.src = `art/${name}.svg`; })).get(name);
-export async function sprite(name, h, tone, light) {
-  const key = [name, h, tone, light].join();
-  if (cut.has(key)) return cut.get(key);
-  const img = await load(name);
-  if (!img) return null;
-  const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true });
-  c.height = max(2, Math.round(h)); c.width = max(2, Math.round((h * img.width) / img.height));
-  x.drawImage(img, 0, 0, c.width, c.height);
-  const d = x.getImageData(0, 0, c.width, c.height);
-  for (let i = 0; i < d.data.length; i += 4) { const l = d.data[i] / 255; for (let j = 0; j < 3; j++) d.data[i + j] = tone[j] + (light[j] - tone[j]) * l; }
-  x.putImageData(d, 0, 0);
-  if (cut.size > 300) cut.clear();
-  cut.set(key, c);
-  return c;
-}
-const GROW = ["pine-snow", "pine-snow", "blossom", "blossom", "round", "round", "round", "round", "round", "bare", "bare", "pine-snow"];
-export const treeOf = (kind, m) => (kind === "habit" ? (m > 2 && m < 12 ? "pine" : "pine-snow") : kind === "read" ? (m > 2 && m < 5 ? "blossom" : m > 4 && m < 10 ? "round" : "bare") : GROW[m - 1]);
-const leaf = (name, c, light) => (name === "blossom" ? [248, 196, 208] : name === "pine-snow" ? [250, 252, 255] : light);
 
 const SEAS = [[-0.35, -0.38, 0.42], [0.12, -0.42, 0.3], [0.42, -0.12, 0.3], [-0.55, 0.05, 0.4], [-0.1, 0.42, 0.34], [0.62, 0.22, 0.2]];
 
@@ -129,36 +105,6 @@ function over(canvas, e, o) {
   for (let i = 0; i < e.tone.length; i++) if (e.cover[i]) { const t = mix(o.colours.tree, light, e.tone[i] / 255), j = i * 4; d.data[j] = t[0]; d.data[j + 1] = t[1]; d.data[j + 2] = t[2]; d.data[j + 3] = e.cover[i]; }
   x.putImageData(d, 0, 0);
   const to = canvas.getContext("2d"); to.save(); to.setTransform(1, 0, 0, 1, 0, 0); to.drawImage(c, 0, 0); to.restore();
-}
-
-// What stands on the hills: [{ name, x, y, h, near, flip, id }]. `fresh` ones come up from the ground.
-export async function plant(canvas, o, things, fresh) {
-  const dpr = min(2, devicePixelRatio || 1), still = matchMedia("(prefers-reduced-motion: reduce)").matches, turn = (canvas.turn = (canvas.turn ?? 0) + 1), c = o.colours;
-  const ready = await Promise.all(things.map(async (t) => ({ ...t, art: await sprite(t.name, Math.round(t.h * dpr), t.self ? [22, 26, 34] : mix(mix(c.far, c.tree, 0.55), c.tree, t.near), leaf(t.name, c, mix(c.paper, c.far, 0.25))) })));
-  if (canvas.turn !== turn) return;
-  canvas.width = Math.round(o.W * dpr); canvas.height = Math.round(o.H * dpr);
-  const x = canvas.getContext("2d"), start = performance.now();
-  const frame = (now) => {
-    if (canvas.turn !== turn) return;
-    x.clearRect(0, 0, canvas.width, canvas.height);
-    let moving = false;
-    for (const t of ready) {
-      if (!t.art) continue;
-      let s = 1;
-      if (fresh?.has(t.id) && !still) { const p = min(1, (now - start) / 700); s = 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2; if (p < 1) moving = true; }
-      const w = t.art.width * s, h = t.art.height * s;
-      if (t.lamp) { const g = x.createRadialGradient(t.x * dpr, (t.y - t.h * 0.42) * dpr, 0, t.x * dpr, (t.y - t.h * 0.42) * dpr, t.h * 1.3 * dpr); g.addColorStop(0, "rgb(255 214 130 / .75)"); g.addColorStop(1, "rgb(255 196 110 / 0)"); x.fillStyle = g; x.fillRect(0, 0, canvas.width, canvas.height); }
-      if (t.name === "rooftops-cat") { // the one lit window, in the house under the cat
-        const night = o.hour === "night" || o.hour === "dusk";
-        x.save(); x.fillStyle = night ? "#ffe0a0" : css(mix(c.paper, c.far, 0.15)); if (night) { x.shadowColor = "#ffc870"; x.shadowBlur = t.h * 0.4 * dpr; }
-        x.beginPath(); x.roundRect((t.x + t.h * 0.04) * dpr, (t.y + t.h * 0.4) * dpr, t.h * 0.26 * dpr, t.h * 0.36 * dpr, t.h * 0.09 * dpr); x.fill(); x.restore();
-      }
-      x.save(); x.translate(t.x * dpr, t.y * dpr); if (t.flip) x.scale(-1, 1); x.drawImage(t.art, -w / 2, -h, w, h); x.restore();
-      if (t.lamp) { x.fillStyle = "#ffe9b0"; x.beginPath(); x.roundRect((t.x + t.h * 0.32) * dpr, (t.y - t.h * 0.47) * dpr, t.h * 0.15 * dpr, t.h * 0.2 * dpr, 3 * dpr); x.fill(); }
-    }
-    if (moving) requestAnimationFrame(frame);
-  };
-  frame(start);
 }
 
 // Weather, very lightly: snow, petals, fireflies or leaves. Stops when nobody can see it.

@@ -32,6 +32,7 @@ local function lean()
     end
     return grain
 end
+Scene.grain = lean
 
 -- The same month always has the same hills.
 function Scene.dice(seed)
@@ -74,7 +75,7 @@ Scene.HOURS = { "dawn", "day", "dusk", "night" }
 function Scene.hour(h)
     if h < 5 or h >= 20 then return "night" elseif h < 8 then return "dawn" elseif h < 17 then return "day" else return "dusk" end
 end
-function Scene.ink(hour, look) return Blitbuffer.Color8(Looks().get(look).paper and 0x22 or HOURS[hour][4]) end
+function Scene.ink(hour, look) look = Looks().get(look); return Blitbuffer.Color8(look.ink or look.paper and 0x22 or HOURS[hour][4]) end
 
 -- The dark seas on the moon: where, how wide, how dark.
 local SEAS = { { -0.35, -0.38, 0.42, 34 }, { 0.12, -0.42, 0.3, 30 }, { 0.42, -0.12, 0.3, 30 }, { -0.55, 0.05, 0.4, 26 }, { -0.1, 0.42, 0.34, 18 }, { 0.62, 0.22, 0.2, 20 } }
@@ -189,7 +190,7 @@ end
 local function kept(o, keep)
     local prefix = "land-" .. keep .. "-" .. o.look .. "-" .. o.hour .. "-"
     return Art.dir("ready"), prefix, prefix .. table.concat({ on.n, o.W, floor(o.H), o.year, o.month, o.weeks, floor(o.first), floor(o.pitch), o.moon and floor(o.moon * 29.5) or "x", o.cold and 1 or 0, o.upto or "x", floor(o.pitch * 7 + (o.tall or 1) * 100),
-        lfs.attributes(Looks().dir(o.look) .. "/look.lua", "modification") or 0 }, "-")
+        lfs.attributes(Looks().dir(o.look) .. "/look.lua", "modification") or 0, Looks().get(o.look).key and Looks().get(o.look).key(o) or "" }, "-")
 end
 function Scene.paint(bb, o, keep)
     o.look = Looks().get(o.look).name
@@ -215,6 +216,7 @@ function Scene.painted(bb, o, keep)
         local _far
         _far, weeks = Scene.shape(o)
         look.paint(bb, o, weeks)
+        if bb:getHeight() > o.H then bb:paintRect(0, floor(o.H), o.W, bb:getHeight() - floor(o.H), Blitbuffer.COLOR_WHITE) end -- nothing runs on below it
     else weeks = Scene.land(bb, o) end
     for old in lfs.dir(dir) do if old:sub(1, #prefix) == prefix then os.remove(dir .. old) end end
     local f = io.open(dir .. name .. ".tmp", "wb")
@@ -268,6 +270,13 @@ local function sprite(name, h)
         for x = 0, w - 1 do s.lum[y * w + x], s.alpha[y * w + x] = p[x].r, p[x].alpha end
     end
     bb:free()
+    s.foot = hh -- where the drawing itself ends; below that is only air
+    while s.foot > 1 do
+        local seen = false
+        for x = 0, w - 1 do if s.alpha[(s.foot - 1) * w + x] > 60 then seen = true break end end
+        if seen then break end
+        s.foot = s.foot - 1
+    end
     cut[key] = s
     return s
 end
@@ -293,6 +302,13 @@ function Scene.stand(bb, name, x, y, h, tone, light, flip)
         end
     end
     return s.w
+end
+
+-- The same, standing with its lowest line right on y, however much air the drawing has below it.
+function Scene.rest(bb, name, x, y, h, tone, light, flip)
+    local s = sprite(name, max(4, floor(h + 0.5)))
+    if not s then return 0 end
+    return Scene.stand(bb, name, x, y + s.h - s.foot, h, tone, light, flip)
 end
 
 -- A shape with round corners and smooth edges; KOReader's own are stepped.
@@ -338,6 +354,84 @@ function Scene.stroke(bb, points, width, tone, seed, shake)
                         if v < line[sx] then line[sx] = v end
                     end
                 end
+            end
+        end
+    end
+end
+
+-- For the flat looks -----------------------------------------------------------------------
+
+-- Where a day is: the corner of its square, and the middle.
+function Scene.cell(o, d)
+    local slot, col = o.lead + d - 1, (o.W - 2 * o.M) / 7
+    local x, y = o.M + slot % 7 * col, o.first - px(34) + floor(slot / 7) * o.pitch
+    return x, y, x + col / 2, y + o.pitch / 2
+end
+
+-- A clean line through the points, just as wide all along, in any tone: also light on dark.
+function Scene.trace(bb, points, width, tone)
+    local W, H, r = bb:getWidth(), bb:getHeight(), width / 2
+    for i = 1, #points - 1 do
+        local p, q = points[i], points[i + 1]
+        local dx, dy = q[1] - p[1], q[2] - p[2]
+        local long = dx * dx + dy * dy
+        local left, right = min(p[1], q[1]) - r - 1, max(p[1], q[1]) + r + 1
+        local reach = math.abs(dy) > 0.01 and (r + 1) * sqrt(long) / math.abs(dy)
+        for sy = max(0, floor(min(p[2], q[2]) - r - 1)), min(H - 1, floor(max(p[2], q[2]) + r + 1)) do
+            local line, a, b = row(bb, sy), left, right
+            if reach then
+                local mid = p[1] + (sy - p[2]) / dy * dx
+                a, b = max(a, mid - reach), min(b, mid + reach)
+            end
+            for sx = max(0, floor(a)), min(W - 1, floor(b)) do
+                local t = long > 0 and max(0, min(1, ((sx - p[1]) * dx + (sy - p[2]) * dy) / long)) or 0
+                local cover = min(1, r - sqrt((sx - p[1] - dx * t) ^ 2 + (sy - p[2] - dy * t) ^ 2) + 0.5)
+                if cover > 0 then line[sx] = floor((line[sx] + (tone - line[sx]) * cover) / 17 + 0.5) * 17 end
+            end
+        end
+    end
+end
+
+-- Everything inside the points: one tone, or what tone(x, y) says there (nothing leaves it as it is).
+function Scene.poly(bb, points, tone)
+    local W, H, low, high = bb:getWidth(), bb:getHeight(), 1e9, -1e9
+    for _i, p in ipairs(points) do low, high = min(low, p[2]), max(high, p[2]) end
+    local flat = type(tone) == "number"
+    for y = max(0, floor(low)), min(H - 1, floor(high)) do
+        local at, line = {}, row(bb, y)
+        for i = 1, #points do
+            local p, q = points[i], points[i % #points + 1]
+            if (p[2] <= y + 0.5) ~= (q[2] <= y + 0.5) then at[#at + 1] = p[1] + (y + 0.5 - p[2]) / (q[2] - p[2]) * (q[1] - p[1]) end
+        end
+        table.sort(at)
+        for i = 1, #at - 1, 2 do
+            for x = max(0, floor(at[i] + 0.5)), min(W - 1, floor(at[i + 1] + 0.5) - 1) do
+                local v = tone
+                if not flat then v = tone(x, y) end
+                if v then line[x] = v end
+            end
+        end
+    end
+end
+
+-- A moon by itself, `lit` of the way through its month: 0 is new, a half is full.
+function Scene.luna(bb, mx, my, r, lit, bright, shade)
+    local g = lean()
+    for y = max(0, floor(my - r - 1)), min(bb:getHeight() - 1, floor(my + r + 1)) do
+        local line, dy, gr = row(bb, y), (y - my) / r, g + (y % 64) * 64
+        for x = max(0, floor(mx - r - 1)), min(bb:getWidth() - 1, floor(mx + r + 1)) do
+            local dx = (x - mx) / r
+            local a = max(0, min(1, (1 - sqrt(dx * dx + dy * dy)) * r + 0.5))
+            if a > 0 then
+                local edge = sqrt(max(0, 1 - dy * dy)) * math.cos(2 * pi * lit)
+                local on_it, tone = max(0, min(1, (lit < 0.5 and dx - edge or -dx - edge) * r * 0.5 + 0.5)), bright
+                for i = 1, #SEAS do
+                    local m = SEAS[i]
+                    local d = ((dx - m[1]) ^ 2 + (dy - m[2]) ^ 2) / m[3] ^ 2
+                    if d < 1 then tone = tone - m[4] * 1.3 * (1 - d) end
+                end
+                tone = shade + (tone - shade) * on_it
+                line[x] = max(0, min(15, floor((line[x] + (tone - line[x]) * a + (a < 1 and 8.5 or gr[x % 64])) / 17))) * 17
             end
         end
     end

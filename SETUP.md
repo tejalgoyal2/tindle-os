@@ -64,7 +64,7 @@ A calendar link opens the whole calendar for anyone who has it, so treat it like
 
 ## Music and Claude usage (optional)
 
-- **Music** needs Spotify Premium and an app of your own at developer.spotify.com. Its redirect address is `https://<your site>/api/music/back`. The website shows the steps under **What's on it**.
+- **Music** needs Spotify Premium and an app of your own at developer.spotify.com. Its redirect address is `https://<your site>/api/music/back`. The website shows the steps on the Kindle page, under **Pages**.
 - **Claude usage** comes from `extras/claude-usage.mjs` on a Mac. The website gives you a code and the command. It sends numbers and model names, never text, file or project names. `node extras/claude-usage.mjs remove` takes it off again.
 
 ## Privacy

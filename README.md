@@ -2,7 +2,7 @@
 
 Tindle OS is a home for a jailbroken Kindle: your month, your books, your habits and a few small things to do, all in 16 greys. It runs as a KOReader plugin, and you can add your own private website that syncs with it.
 
-![The homepage: six looks for the month, and a Kindle you can tap](docs/tindle.png)
+![The homepage: fourteen looks for the month, and a Kindle you can tap](docs/tindle.png)
 
 ## Try it
 
@@ -10,15 +10,15 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 
 ## What it does
 
-- **Today:** the month as a valley, with your to-dos and habits.
+- **Today:** the month in a look you choose, with your to-dos and habits.
 - **Library:** your books drawn as a bookcase, with tags. Manga stand as boxes, covers or numbered spines, and open as a list, covers or numbers.
-- **In a book:** a reading bar with the page you're on and a way through the book. Text and light are one tap further.
+- **In a book:** a thin line that shows how far you are, and a reading bar with a way through the book. Text, light and marks are under More. Only one chapter stays in memory.
 - **Habits:** a year of small squares. Some habits, like reading, tick themselves.
 - **Words:** 126 everyday words with how to say them, and 23 sound lessons.
 - **Sudoku:** puzzles made on the Kindle, hints that explain themselves, and a puzzle for each day.
 - **Focus, Music, Claude:** a focus timer, buttons for Spotify playing somewhere else, and how much of your Claude plan is used. Any extra page can be moved or switched off.
-- **System:** a battery estimate, memory and storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
-- **Looks:** two on the Kindle and seven more on the website, sleep screens that never show your to-dos, and a desk clock.
+- **System:** a battery estimate, memory, and what takes up storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
+- **Looks:** two on the Kindle and twelve more on the website, sleep screens that never show your to-dos, and a desk clock.
 - **Updates over Wi-Fi:** if a new version can't start, the last one that worked comes back.
 
 ## What you need
@@ -38,7 +38,7 @@ If KOReader will not start, delete `koreader/plugins/tindle.koplugin` over USB a
 
 ## Your own website (optional)
 
-Tindle OS works without a website. With one, you get your Kindle's settings and its numbers next to a live copy of its screen, send books and articles, add to-dos from a computer or phone, and get new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
+Tindle OS works without a website. With one, you get your Kindle's settings and its numbers next to a live copy of its screen, send books and articles, fit manga to the screen, add to-dos from a computer or phone, and get new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
 
 ## How it's built
 

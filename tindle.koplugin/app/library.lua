@@ -91,8 +91,10 @@ local function walk(dir, relative, deep, out)
     for name in lfs.dir(dir) do
         if name:sub(1, 1) ~= "." and not name:match("%.sdr$") then
             local path = dir .. "/" .. name
-            if KINDS[(name:match("%.(%w+)$") or ""):lower()] and lfs.attributes(path, "mode") == "file" then
+            local known = KINDS[(name:match("%.(%w+)$") or ""):lower()] and lfs.attributes(path)
+            if known and known.mode == "file" then
                 out[#out + 1] = look(relative .. name, path)
+                out[#out].size = known.size
             elseif not (relative == "../" and name == "Tindle") then walk(path, relative .. name .. "/", deep + 1, out) end
         end
     end
@@ -112,6 +114,12 @@ function Library.scan()
     local natural = require("sort").natsort_cmp()
     for _, item in ipairs(all) do
         if not item.rec or item.rec.gone then Library.note(item) end
+        if item.rec.size ~= item.size then -- a second newer than it was, so it never beats a choice made on the website
+            local rec = {}
+            for k, v in pairs(item.rec) do rec[k] = v end
+            rec.size, item.rec = item.size, rec
+            Store.put("b", item.id, rec, (rec.at or 0) + 1)
+        end
         item.at = item.rec.on or 0
         out.by[item.id] = item
         if item.series then
@@ -143,15 +151,26 @@ function Library.scan()
             return natural(a.name, b.name)
         end)
     end
+    -- What we have written down but isn't here any more was moved or deleted some other way. The website
+    -- hears that it's gone, or it would list it for ever.
+    if #all > 0 then
+        for id, rec in pairs(Store.books) do if not rec.gone and not out.by[id] then Library.lost(id, rec) end end
+    end
     Store.save()
     kept = out
     return out
+end
+function Library.lost(id, rec)
+    Store.put("b", id, { name = rec.name, shelf = rec.shelf, series = rec.series, gone = true })
+    os.remove(Library.coverFile(id))
+    local shared = Store.file:readSetting("shared", {})
+    shared[id] = nil
 end
 
 -- First time we see a file: take what KOReader already knows about it.
 function Library.note(item)
     local rec = { name = item.name, shelf = item.shelf, series = item.series, number = item.number, label = item.label,
-        title = Library.plainTitle(item.name), read = 0 }
+        title = Library.plainTitle(item.name), read = 0, size = item.size or lfs.attributes(item.file, "size") }
     if DocSettings:hasSidecarFile(item.file) then
         local doc = DocSettings:open(item.file)
         local props = doc:readSetting("doc_props") or {}
@@ -170,13 +189,26 @@ function Library.find(file)
     if file:sub(1, #root) == root then relative = file:sub(#root + 1)
     elseif file:sub(1, #home) == home then relative = "../" .. file:sub(#home + 1) end
     local item = relative and look(relative, file)
-    if item and not item.rec then Library.note(item) end
+    if item and (not item.rec or item.rec.gone) and lfs.attributes(file, "mode") == "file" then Library.note(item) end
+    if item and not item.rec then return end -- KOReader remembers it, but it isn't here
     return item
 end
 
 -- The front of a series is the cover of its first chapter.
 function Library.firstOf(name)
     for _, s in ipairs(Library.scan().manga) do if s.name == name then return s.items[1] end end
+end
+
+-- How much room things take: a book, a series or a folder in bytes, and bytes as words.
+function Library.weight(b)
+    if not b.items then return b.size or b.rec and b.rec.size or 0 end
+    local all = 0
+    for _, it in ipairs(b.items) do all = all + Library.weight(it) end
+    return all
+end
+function Library.big(bytes)
+    if bytes >= 1e9 then return string.format("%.1f GB", bytes / 1e9) end
+    return bytes >= 1e6 and math.floor(bytes / 1e6 + 0.5) .. " MB" or math.max(1, math.floor(bytes / 1e3 + 0.5)) .. " KB"
 end
 
 function Library.isId(id) return type(id) == "string" and #id == 16 and not id:find("%X") end
@@ -216,20 +248,37 @@ function Library.after(file) return (Library.beside(file, 1)) end
 function Library.remove(item)
     os.remove(item.file)
     pcall(function() DocSettings:open(item.file):purge() end)
-    os.remove(Library.coverFile(item.id))
-    Store.put("b", item.id, { name = item.name, shelf = item.shelf, series = item.series, gone = true })
+    Library.lost(item.id, item)
     Store.save()
     Library.forget()
 end
 
--- The website asked for these to go.
-function Library.clear()
-    Library.forget()
-    for _, item in ipairs(Library.scan().all) do
-        if item.rec and item.rec.remove then Library.remove(item) end
+-- The website asked for these to go. Not the one that's open; that waits until it's closed. And not one
+-- that was sent again since: `new` holds the ids that just arrived.
+function Library.clear(open, new)
+    local asked
+    for id, rec in pairs(Store.books) do
+        if rec.remove and not rec.gone then
+            if new and new[id] then
+                local kept_rec = {}
+                for k, v in pairs(rec) do kept_rec[k] = v end
+                kept_rec.remove = nil
+                Store.put("b", id, kept_rec)
+            else asked = true end
+        end
+    end
+    if asked then
+        Library.forget()
+        for _, item in ipairs(Library.scan().all) do
+            if item.rec and item.rec.remove and item.file ~= open then Library.remove(item) end
+        end
+        Library.forget()
+        for id, rec in pairs(Store.books) do -- asked for, and not here at all
+            if rec.remove and not rec.gone and not Library.scan().by[id] then Library.lost(id, rec) end
+        end
     end
     Store.save()
-    Library.forget()
+    if asked then Library.forget() end
 end
 
 -- Covers the website hasn't seen, a few per sync: up to six of each manga, one for each book.

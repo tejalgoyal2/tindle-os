@@ -1,5 +1,4 @@
 -- Today: the month as a valley you walk through, what there is to do, and the book you're in.
-local Device = require("device")
 local InputDialog = require("ui/widget/inputdialog")
 local UIManager = require("ui/uimanager")
 local Looks = require("tindle/looks")
@@ -73,18 +72,12 @@ end
 function Home:sky()
     local W, M, ink = self.W, self.M, Scene.ink(self.hour, self.plot.look)
     local tone = ink.a
+    self.SKY = ink
     self:text(os.date("%A ") .. tonumber(os.date("%d")), M, px(66), 36, { color = ink })
-    -- Up here is only what a glance is for: how full it is, or what it's busy with.
-    local power, busy = Device:getPowerDevice(), self.app:busy()
-    local full = tonumber(power:getCapacity()) or 0
-    if busy then self:text(busy, W - M, px(66), 34, { align = "right", color = ink })
-    else
-        self:frame(W - M - px(52), px(38), px(46), px(28), 3, 6, ink)
-        self:rect(W - M - px(4), px(46), px(5), px(12), ink)
-        self:rect(W - M - px(46), px(44), px(34) * full / 100, px(16), ink)
-        self:text(full .. "%", W - M - px(66), px(66), 34, { align = "right", color = ink })
-    end
-    self:hit(W - px(300), 0, px(300), px(100), "power")
+    -- The book itself is at the bottom of this page, so up here is how long you've read.
+    local r = Store.reading[self.today]
+    local min = r and math.floor((r.seconds or 0) / 60 + 0.5) or 0
+    self:corner(min > 0 and min .. " " .. _("min today") or _("Your reading"), "pace", "i-clock")
     self:text(os.date("%b %Y", stamp(self.year, self.month, 1)):upper(), M - px(4), px(196), 112, { face = "display", color = ink })
     self:icon("i-left", W - M - px(118), px(168), 44, tone)
     self:icon("i-right", W - M - px(20), px(168), 44, tone)
@@ -156,7 +149,7 @@ end
 
 -- The hill the picked day is on and everything below it.
 function Home:refreshList() self:refresh(0, px(300), self.W, self.H - Page.NAV - px(300)) end
-function Home:refreshStatus() self:refresh(self.W / 2, 0, self.W / 2, px(110)) end
+function Home:refreshStatus() self:refresh(self.W / 3, 0, self.W * 2 / 3, px(110)) end
 
 function Home:tapped(what, arg)
     if what == "tick" then
@@ -172,7 +165,7 @@ function Home:tapped(what, arg)
         self:refreshList()
     elseif what == "add" then self:ask()
     elseif what == "read" then self.app:openBook(arg)
-    elseif what == "power" then self.app:go("setup", { what = "system" }) end
+    elseif what == "pace" then self.app:go("pace") end
 end
 
 function Home:held(what, arg)

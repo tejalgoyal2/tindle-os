@@ -1,11 +1,14 @@
 -- More: what you reach for first, then the pages that aren't in the bottom bar, the light, and a way
 -- to everything there is to set. All of it on one screen.
+local Facts = require("tindle/facts")
 local Features = require("tindle/features")
+local Library = require("tindle/library")
 local Light = require("tindle/light")
 local Looks = require("tindle/looks")
 local Power = require("tindle/power")
 local Rows = require("tindle/rows")
 local Sync = require("tindle/sync")
+local on = require("tindle/on")
 local _ = require("gettext")
 local px = Rows.px
 
@@ -62,16 +65,16 @@ end
 function More:compose()
     Rows.compose(self)
     local function open(what) return function(p) p.app:go("setup", { what = what }) end end
-    local battery, status = Power.now(), self.app:status()
+    local battery, status, room = Power.now(), self.app:status(), (Facts.disk())
     local cells = {
-        { "i-calendar", _("Calendar"), Looks.get().title or _("How the month looks"), open("calendar") },
-        { "i-size", _("Reading"), _("Text, margins, manga"), open("reading") },
-        { "i-moon", _("Screen and sleep"), _("Evening light, what it shows"), open("screen") },
-        { "i-list", _("What's on it"), _("Choose your pages"), open("features") },
-        { "i-wifi", _("Wi-Fi and Bluetooth"), wifi(self), open("wireless") },
-        { "i-globe", _("Your website"), Sync.paired() and (status and _("Synced") .. " " .. status or _("Connected")) or _("Not connected"), open("website") },
-        { "i-chip", _("System"), battery.full .. "%, " .. _("memory, storage"), open("system") },
-        { "i-power", _("Restart or leave"), _("Also sleep and turn off"), open("power") },
+        { "i-calendar", _("Calendar"), Looks.get().title or _("How it looks"), open("calendar") },
+        { "i-size", _("Reading"), _("Text, manga, progress"), open("reading") },
+        { "i-moon", _("Sleep and light"), _("Sleep picture, evenings"), open("screen") },
+        { "i-list", _("Pages"), _("Choose what's here"), open("features") },
+        { "i-wifi", _("Connection"), Sync.paired() and (status and _("Synced") .. " " .. status or _("Connected")) or _("No website yet"), open("wireless") },
+        { "i-disk", _("Storage"), room and Library.big(room) .. " " .. _("free") or _("What takes up room"), open("storage") },
+        { "i-chip", _("System"), _("Version") .. " " .. on.n .. (battery.days and ", " .. math.max(1, math.floor(battery.days + 0.5)) .. " " .. _("days left") or ""), open("system") },
+        { "i-power", _("Close or restart"), _("Also KOReader's files"), open("power") },
     }
     local gap = px(16)
     local w, h, y = (self.W - 2 * self.M - gap) / 2, px(122), self.low + px(12)

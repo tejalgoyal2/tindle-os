@@ -5,7 +5,7 @@ import { tagName } from "./rules.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 const MOST = 500; // ids in one tag: a record has to stay small
-let state, picked = null, renaming = false, adding = false, item = null;
+let state, picked = null, renaming = false, item = null;
 
 export function tagsOf(book) {
   return [...book.s].filter(([k, v]) => k.startsWith("tag:") && !v.gone)
@@ -22,11 +22,12 @@ const chip = (text, on, pick, key) => { const b = make("button", { type: "button
 function bar() {
   const all = tagsOf(state.book);
   if (picked && !all.some((t) => t.name === picked)) picked = null;
-  const choose = (name) => () => { picked = name; adding = renaming = false; state.draw(); };
-  $("#tag-picks").replaceChildren(chip("All", !picked, choose(null), "tag.all"), ...all.map((t) => chip(t.name, picked === t.name, choose(t.name), "tag=" + t.name)),
-    chip("New tag", null, () => { adding = true; renaming = false; $("#tag-form").reset(); state.draw(); $("#tag-form input").focus(); }, "tag.new"));
+  const choose = (name) => () => { picked = name; renaming = false; state.draw(); };
+  // Tags are made on a book or a series; until there is one, this row isn't there.
+  $("#tag-bar").hidden = !all.length;
+  $("#tag-picks").replaceChildren(chip("All", !picked, choose(null), "tag.all"), ...all.map((t) => chip(t.name, picked === t.name, choose(t.name), "tag=" + t.name)));
   $("#tag-tools").hidden = !picked || renaming;
-  $("#tag-form").hidden = !adding && !renaming;
+  $("#tag-form").hidden = !renaming;
   return picked && all.find((t) => t.name === picked).ids;
 }
 
@@ -52,21 +53,20 @@ function put(name, id, on) {
 
 export const tags = {
   bar, row,
-  none() { item = null; $("#tags").hidden = true; },
   clear() { $("#tags .problem").textContent = ""; $("#tags form").reset(); },
   get picked() { return picked; },
   start(s) {
     state = s;
-    const form = $("#tag-form"), problem = $("#tag-bar .problem"), done = () => { adding = renaming = false; form.reset(); problem.textContent = ""; state.draw(); };
+    const form = $("#tag-form"), problem = $("#tag-bar .problem"), done = () => { renaming = false; form.reset(); problem.textContent = ""; state.draw(); };
     $("button[type=button]", form).onclick = done;
-    $("#tag-rename").onclick = () => { renaming = true; adding = false; problem.textContent = ""; state.draw(); $("input", form).value = picked; $("input", form).focus(); };
+    $("#tag-rename").onclick = () => { renaming = true; problem.textContent = ""; state.draw(); $("input", form).value = picked; $("input", form).focus(); };
     $("#tag-delete").onclick = () => { if (confirm(`Delete the tag ${picked}? The things in it stay.`)) { const was = picked; picked = null; drop(was); } };
     form.onsubmit = (e) => {
       e.preventDefault();
       const name = tagName($("input", form).value), have = name && find(name), was = renaming && picked;
       if (!name) { problem.textContent = BAD; return; }
       if (was && have && have.name !== was) { problem.textContent = "There's already a tag with that name."; return; }
-      adding = renaming = false; problem.textContent = ""; form.reset();
+      renaming = false; problem.textContent = ""; form.reset();
       if (was) { if (name !== was) { const { ids } = find(was); picked = name; save(name, ids); drop(was); } }
       else { picked = have?.name ?? name; if (!have) save(name, []); }
       state.draw();

@@ -47,4 +47,11 @@ function Power.awake(who, yes)
     if Device:isKindle() then os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver " .. (any and 1 or 0)) end
 end
 
+-- Leaving: the Kindle's own software decides again.
+function Power.let()
+    if next(holders) == nil then return end
+    holders = {}
+    Power.awake("nobody", false)
+end
+
 return Power

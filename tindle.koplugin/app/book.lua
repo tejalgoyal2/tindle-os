@@ -35,7 +35,7 @@ function Book:compose()
     y = math.max(y + px(30), px(330))
     self:rect(x, y, room, px(10), self.MIST, 5)
     if read > 0 then self:rect(x, y, math.max(px(10), room * read), px(10), self.SLATE, 5) end
-    self:text((read > 0.97 and _("Finished") or read > 0 and math.floor(read * 100 + 0.5) .. "%" or _("Not started")) .. (rec.on and rec.on > 0 and ", " .. when(rec.on) or ""), x, y + px(58), 34, { color = self.GREY, width = room })
+    self:text((read > 0.97 and _("Finished") or read > 0 and math.floor(read * 100 + 0.5) .. "%" or _("Not started")) .. (rec.on and rec.on > 0 and ", " .. when(rec.on) or "") .. ", " .. Library.big(Library.weight(item)), x, y + px(58), 34, { color = self.GREY, width = room })
     self:button(read > 0.97 and _("Read it again") or read > 0 and _("Carry on reading") or _("Start reading"), x, px(446), room, px(104), "read", nil, true, "i-book")
     local w = (W - 2 * M - px(24)) / 2
     self:button(read > 0.97 and _("Mark as not read") or _("Mark as finished"), M, px(586), w, px(92), "mark", nil, false, "i-check")

@@ -87,6 +87,15 @@ local function remember(bb, file)
     util.writeToFile(table.concat(rows), file)
 end
 
+-- A picture that's finished already, exactly as it is.
+function Art.show(on, file)
+    local bb = Art.open(file)
+    if not bb then return false end
+    on:blitFrom(bb, 0, 0, 0, 0, math.min(on:getWidth(), bb:getWidth()), math.min(on:getHeight(), bb:getHeight()))
+    bb:free()
+    return true
+end
+
 -- Paint a picture into w x h at x, y. Says whether there was one.
 function Art.paint(on, file, x, y, w, h, high)
     x, y, w, h = floor(x), floor(y), floor(w), floor(h)

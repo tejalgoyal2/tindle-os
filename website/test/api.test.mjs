@@ -99,6 +99,21 @@ for (let i = 0; i < 5; i++) assert.equal((await hit("login", "POST", { password:
 assert.equal((await hit("login", "POST", { password })).status, 200, "five typos don't lock you out");
 for (let i = 0; i < 5; i++) assert.equal((await hit("login", "POST", { password: "typo" + i })).status, 401, "and they're forgiven afterwards");
 assert.equal((await hit("login", "POST", { password })).status, 200);
+assert.equal((await hit("login", "POST", { password: "x".repeat(2000) })).status, 413, "nobody needs that long to say a password");
+assert.equal((await hit("login", "POST", new TextEncoder().encode("null"))).status, 401, "nothing at all is a wrong password too");
+assert.equal((await hit("code", "POST", {}, { ...web, origin: "null" })).status, 403, "a page without an address is another site");
+{ // Twenty guesses at the same moment are twenty guesses.
+  const all = await Promise.all(Array.from({ length: 20 }, (_, i) => hit("login", "POST", { password: "burst" + i }, { "cf-connecting-ip": "2001:db8:1:2::" + i })));
+  const said = all.map((r) => r.status);
+  assert.ok(said.filter((s) => s === 401).length <= 8 && said.filter((s) => s === 429).length >= 12, "a burst is stopped, also from many addresses of one line: " + said);
+}
+{ // Signing out here, and everywhere.
+  const enter = async () => ({ cookie: (await hit("login", "POST", { password }, { "cf-connecting-ip": "192.0.2.7" })).headers.get("set-cookie").split(";")[0] });
+  const [a, b] = [await enter(), await enter()];
+  const out = await hit("logout", "POST", {}, a);
+  assert.match(out.headers.get("clear-site-data"), /storage/, "the browser forgets what it kept");
+  assert.deepEqual([(await hit("sync", "POST", {}, a)).status, (await hit("sync", "POST", {}, b)).status], [401, 200]);
+}
 const { code } = await (await hit("code", "POST", {}, web)).json();
 assert.equal((await hit("pair", "POST", { code: "AAAAAAAA" })).status, 403, "wrong code refused");
 const { key } = await (await hit("pair", "POST", { code })).json();
@@ -168,6 +183,18 @@ assert.equal((await hit("kindle/app")).status, 401, "nobody else can have it");
 assert.equal((await hit("kindle/app", "GET", undefined, web)).status, 404);
 assert.equal((await hit("kindle/app/nope", "GET", undefined, kindle)).status, 404);
 for (const path of ["build/app.pack", "app.pack", "../build/app.pack", "kindle/app"]) assert.notEqual((await fetch(base + "/" + path)).status, 200, "nor by guessing where it lies");
+// A book you removed that the Kindle no longer has: gone for good once it has heard so and come back.
+{
+  const now = Math.floor(Date.now() / 1000), rev = (await (await hit("sync", "POST", { since: 1e12 }, web)).json()).rev;
+  const ghost = ["b:00000000000000aa", "b:00000000000000bb"];
+  await hit("kindle/sync", "POST", { since: rev, changes: ghost.map((key) => ({ key, at: now + 500, data: { name: "00177.cbz", series: "x", at: now + 500 } })) }, kindle);
+  await hit("sync", "POST", { changes: ghost.map((key) => ({ key, at: now + 501, data: { name: "00177.cbz", series: "x", remove: true, at: now + 501 } })) }, web);
+  const told = await (await hit("kindle/sync", "POST", { since: rev }, kindle)).json();
+  assert.ok(ghost.every((g) => told.changes.some((c) => c.key === g && c.data.remove)), "the Kindle is told");
+  await hit("kindle/sync", "POST", { since: told.rev, device: { reading: "00000000000000bb" } }, kindle);
+  const left = (await (await hit("sync", "POST", { since: 0 }, web)).json()).changes.filter((c) => ghost.includes(c.key));
+  assert.deepEqual(left.map((c) => [c.key, !!c.data.gone, !!c.data.remove]).sort(), [[ghost[0], true, false], [ghost[1], false, true]], "and next time it's over, except for the one being read");
+}
 const wall = (await (await hit("pictures?name=Harbour", "POST", jpg, web)).json()).pictures.find((p) => p.name === "Harbour");
 got = await (await hit("kindle/sync", "POST", { since: got.rev, device: { w: 1264, h: 1680, free: 9e9, build: 7, problem: "home: oops" } }, kindle)).json();
 assert.ok(got.pictures.some((p) => p.id === wall.id), "a wallpaper reaches the Kindle");

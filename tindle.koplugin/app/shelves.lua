@@ -273,6 +273,12 @@ function Shelves:compose()
     local W, M = self.W, self.M
     local land = self:header(self.group and self.group.name or _("Library"), "shelves", 71, top, self.group and _("Library") or nil, { low = 96, pitch = 44, tall = 0.42, melt = 44 })
     if not self.group then self:plant(land, "cabin", 0.62, 56) end
+    -- How much room it all takes, beside the name; a tap shows what takes the most.
+    if not self.group and #self.lib.all > 0 then
+        local at = M + self:text(_("Library"), 0, 0, 88, { face = "display", measure = true }) + px(26)
+        local w = self:text(Library.big(Library.weight({ items = self.lib.all })), at, px(122), 32, { color = self.SKY })
+        self:hit(at - px(20), px(70), w + px(40), px(80), "storage")
+    end
     if #self.planks == 0 then
         self:icon("d-box", W / 2, px(560), 260, 0x55)
         if self.wearing then
@@ -310,7 +316,7 @@ function Shelves:compose()
         local room, x, n = (p.room or 0), W - M, 0
         while room > px(150) and #p.things > 0 and n < 2 do
             local d, size = doodles[((i * 2 + n) * 5 + 1) % #doodles + 1], math.min(px(150), p.high - px(60))
-            local dw = Scene.stand(self.bb, d, x - px(76), floor + px(3), size, 0x44, 255)
+            local dw = Scene.rest(self.bb, d, x - px(76), floor + px(3), size, 0x44, 255)
             x, room, n = x - dw - px(60), room - dw - px(120), n + 1
         end
         -- The plank, drawn by hand.
@@ -371,6 +377,7 @@ function Shelves:tapped(what, t)
         self:sort()
         self:refresh()
     elseif what == "tags" then self.tagfrom = t; self:refresh()
+    elseif what == "storage" then self.app:go("setup", { what = "storage" })
     elseif t.set and self.lib.manga then
         for _i, s in ipairs(self.lib.manga) do if s == t.set then
             if #s.items == 1 then self.app:look(s.items[1]) else self.app:go("series", { series = s }) end

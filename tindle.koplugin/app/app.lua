@@ -12,10 +12,12 @@ local on = require("tindle/on")
 local Features = require("tindle/features")
 local Library = require("tindle/library")
 local Light = require("tindle/light")
+local Line = require("tindle/line")
 local Link = require("tindle/link")
 local Looks = require("tindle/looks")
 local Power = require("tindle/power")
 local Prefs = require("tindle/prefs")
+local Room = require("tindle/room")
 local Safe = require("tindle/safe")
 local Store = require("tindle/store")
 local Sync = require("tindle/sync")
@@ -26,7 +28,7 @@ local Timer = require("tindle/timer")
 local live = { page = nil, app = nil, saying = nil }
 
 -- The Wi-Fi switch and what's going on beside it.
-local function look() if live.page and live.page.place == "more" and live.page.refreshStatus then live.page:refreshStatus() end end
+local function look() if live.page and live.page.place and live.page.refreshStatus then live.page:refreshStatus() end end
 
 local App = WidgetContainer:extend{ ui = nil, shell = nil }
 
@@ -36,6 +38,8 @@ function App:init()
     Store.open()
     Safe.call("KOReader's extras", require("tindle/lean").start)
     live.app = self
+    on.leaving = nil -- still here, so whoever was leaving has changed their mind
+    on.goodbye = function() if live.app then live.app:goodbye() end end
     -- Once: the line at the bottom of a book becomes just the page.
     if not Store.file:isTrue("own_footer") then Safe.call("the page number", Prefs.footer); Store.keep("own_footer", true) end
     Timer.heard = function(worked) if live.app then live.app:rang(worked) end end
@@ -104,6 +108,29 @@ function App:stop()
     for key in pairs(faces) do if type(key) == "string" and key:find("Tindle-", 1, true) then faces[key] = nil end end
 end
 
+-- Leaving KOReader, whichever way. What's written down is safe, the timers stop, and no page of ours
+-- stays up, or KOReader would wait behind it for ever.
+function App:goodbye()
+    Safe.call("leaving", function()
+        self:sitting()
+        Power.let()
+        self:stop()
+    end)
+end
+-- Out of Tindle: to the Kindle's own screen, or straight back in (`again`).
+function App:quit(again)
+    on.leaving = true
+    Safe.call("leaving", function()
+        UIManager:show(require("tindle/farewell"):new{ app = self, again = again })
+        UIManager:forceRePaint()
+    end)
+    UIManager:nextTick(function()
+        self:goodbye()
+        Safe.call("leaving", function() self.ui:onClose() end) -- KOReader writes its own things down
+        UIManager:quit(again and 85 or 0)
+    end)
+end
+
 -- The focus timer is over: the page itself shows it, and anywhere else a short note does.
 function App:rang(worked)
     if live.page and live.page.place == "focus" then return live.page:changed() end
@@ -126,13 +153,16 @@ function App:tagged() if live.page and live.page.place == "shelves" then if live
 
 -- KOReader's file browser is still underneath, for moving and deleting files. It gets a button
 -- that leads back here, its house icon does too, and so does waking the Kindle up.
-function App:showFiles()
+function App:showFiles(menu)
     live.away = true
     Library.forget()
     local page = live.page
     live.page = nil
     if page then UIManager:close(page, "full") end
+    if menu then UIManager:nextTick(Safe.wrap("KOReader's menu", function() self:openMenu() end)) end
 end
+-- What it will look like asleep.
+function App:peek() UIManager:show(require("tindle/peek"):new{ app = self }) end
 
 function App:wayBack()
     local fm, Geom = self.ui, require("ui/geometry")
@@ -260,11 +290,11 @@ end
 
 -- Put away what a sync brought: new books onto the shelf, unwanted ones off it, new choices made so.
 function App:settle(reply)
-    if #(reply.got or {}) > 0 then
-        Library.forget()
-        Library.scan()
-    end
-    if (reply.news or 0) > 0 then Library.clear(); Prefs.apply(self); Light.evening() end
+    local new = {}
+    for _i, b in ipairs(reply.got or {}) do if b.id then new[b.id] = true end end
+    if next(new) then Library.forget(); Library.scan() end
+    Library.clear(self.ui.document and self.ui.document.file, new)
+    if (reply.news or 0) > 0 then Prefs.apply(self); Light.evening() end
 end
 
 function App:updated(reply, asked)
@@ -359,12 +389,14 @@ function App:onResume()
         if live.page.today and live.page.today ~= Store.today() then live.page:goToday() end
         live.page:refresh()
     end
-    Safe.later(5, "after waking", function() if live.app == self and not self.gone then self:prepareSleep(); self:daily() end end)
+    Safe.later(2, "sleep picture", function() if not self.gone then require("tindle/sleep").prepare() end end)
+    Safe.later(5, "after waking", function() if live.app == self and not self.gone then self:daily() end end)
 end
 
 function App:onSuspend()
     self:sitting()
     Power.note("asleep")
+    Safe.call("the next sleep picture", require("tindle/sleep").next)
     Store.tidy()
 end
 function App:onFlushSettings() Store.tidy() end
@@ -391,6 +423,9 @@ function App:onReaderReady()
         end)
     end
     self:takeOver()
+    Line.put(self.ui)
+    Room.limit()
+    Room.watch(self.ui)
 end
 
 -- The gestures of KOReader's that stay in a book: light and warmth along the edges, a corner to mark the
@@ -484,6 +519,17 @@ end
 function App:onPageUpdate()
     self.turns = (self.turns or 0) + 1
     if self.turns % 10 == 0 then Safe.call("evening light", Light.evening) end -- reading into the evening
+    if self.turns % 2 == 0 then Safe.call("the next chapter", self.ahead, self) end
+end
+-- Four pages from the end the next chapter is made ready.
+function App:ahead()
+    local ui = self.ui
+    if not ui.paging or not ui.document or (ui.document:getPageCount() or 0) - (ui:getCurrentPage() or 0) > 4 then return end
+    if ui.document.file == self.made then return end
+    self.made = ui.document.file
+    local after = Library.after(ui.document.file)
+    Library.forget()
+    if after then Room.ahead(ui, after.file, function() self:prime(after.file) end) end
 end
 function App:sitting(finished)
     if not self.ui.document or not self.since then return end
@@ -491,7 +537,10 @@ function App:sitting(finished)
     if finished or self.turns >= 3 or seconds >= 120 then require("tindle/reading").finish(self.ui, seconds) end
     self.since, self.turns = os.time(), 0
 end
-function App:onCloseDocument() self:sitting() end
+function App:onCloseDocument()
+    self:sitting()
+    UIManager:nextTick(Safe.wrap("closing a chapter", Room.clear)) -- closed by then, and nothing else open yet
+end
 
 function App:currentBook()
     local file = G_reader_settings:readSetting("lastfile")
@@ -513,6 +562,12 @@ function App:currentBook()
     return { file = file, id = item.id, cover = item, title = rec.title or item.name, author = rec.author, note = percent, read = read }
 end
 
+-- Straight back into the book, where you left it.
+function App:resume()
+    local book = self:currentBook()
+    if book then self:openBook(book.file) else self:go("shelves") end
+end
+
 -- Manga opens right to left unless you said otherwise for that series.
 function App:prime(file)
     local item = Library.find(file)
@@ -520,11 +575,18 @@ function App:prime(file)
     local doc = require("docsettings"):open(file)
     local rtl = require("tindle/series").backwards(item.series)
     local fresh = doc:readSetting("kopt_page_scroll") == nil
-    if fresh or doc:readSetting("inverse_reading_order") ~= rtl then
+    local way = Store.settings["way:" .. item.series] or {}
+    local anew = (way.fit or way.ink) and doc:readSetting("tindle_way") ~= way.at -- the series was given another look since
+    if fresh or anew or doc:readSetting("inverse_reading_order") ~= rtl then
         doc:saveSetting("inverse_reading_order", rtl)
         if fresh then -- a whole page at a time, unless you've since changed it yourself
             doc:saveSetting("kopt_page_scroll", 0)
             doc:saveSetting("zoom_mode", "page")
+        end
+        if anew then
+            if way.fit then doc:saveSetting("zoom_mode", way.fit) end
+            if way.ink then doc:saveSetting("kopt_contrast", way.ink) end
+            doc:saveSetting("tindle_way", way.at)
         end
         doc:flush()
     end
@@ -548,8 +610,7 @@ function App:openBook(file)
 end
 
 function App:leave()
-    UIManager:show(require("ui/widget/confirmbox"):new{ text = _("Leave for the Kindle's own screen? Start KOReader again to come back."), ok_text = _("Leave"),
-        ok_callback = function() UIManager:broadcastEvent(Event:new("Exit")) end })
+    self:sure(_("Close Tindle? You go to the Kindle's own screen. Start KOReader there to come back."), _("Close"), function() self:quit() end)
 end
 
 return App

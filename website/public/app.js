@@ -2,7 +2,6 @@ import { Book, date, due, featuresOf, iso, shift, understand } from "./rules.js"
 import { library } from "./library.js";
 import { learn } from "./learn.js";
 import { mine } from "./mine.js";
-import { showCode } from "./stats.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 export const make = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
@@ -12,14 +11,17 @@ const long = (day) => say(date(day), "long");
 const PAGES = ["kindle", "today", "library", "words", "notes"];
 
 // Everything the pages share.
-export const state = { book: new Book(), about: { books: [], pictures: [] }, today: iso(new Date()), api, put, sync, draw };
+export const state = { book: new Book(), about: { books: [], pictures: [] }, today: iso(new Date()), api, put, putAll, sync, draw, settings };
 const { book } = state;
 const waiting = new Map(Object.entries(JSON.parse(localStorage.getItem("waiting") ?? "{}"))); // changes not on the server yet
-let rev = 0, picked = state.today, month = picked.slice(0, 7), offline = false, busy = null, again = false, synced = 0, replacing = false;
+let rev = 0, picked = state.today, month = picked.slice(0, 7), offline = false, busy = null, again = false, synced = 0, replacing = false, code = null;
+const keep = () => { try { localStorage.setItem("waiting", JSON.stringify(Object.fromEntries(waiting))); } catch {} };
 
 async function api(path, method = "GET", body) {
   const raw = body instanceof Blob;
-  const r = await fetch("/api/" + path, { method, body: raw ? body : body && JSON.stringify(body), headers: raw || !body ? {} : { "content-type": "application/json" } });
+  let r;
+  try { r = await fetch("/api/" + path, { method, body: raw ? body : body && JSON.stringify(body), headers: raw || !body ? {} : { "content-type": "application/json" } }); } catch { offline = true; throw new Error("Can't reach the website. Check your connection."); }
+  offline = false;
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== "login") { show(false); throw new Error("Sign in again."); }
   if (!r.ok) throw Object.assign(new Error(data.error ?? "Something went wrong."), { status: r.status });
@@ -32,16 +34,21 @@ function sync() {
   if (busy) { again = true; return busy; }
   const sent = new Map(waiting);
   return (busy = api("sync", "POST", { since: rev, zone, changes: [...sent.values()] })
-    .then((r) => { for (const [k, c] of sent) if (waiting.get(k) === c) waiting.delete(k); took(r); offline = false; }, (e) => { offline = e.message !== "Sign in again."; })
+    .then((r) => { for (const [k, c] of sent) if (waiting.get(k) === c) waiting.delete(k); took(r); }, () => {})
     .finally(() => {
-      localStorage.setItem("waiting", JSON.stringify(Object.fromEntries(waiting)));
-      busy = null; synced = Date.now(); draw();
+      keep(); busy = null; synced = Date.now(); draw();
       if (again) { again = false; sync(); }
     }));
 }
-function put(key, data) {
-  const at = Math.floor(Date.now() / 1000), change = { key, at, data: { ...data, at } };
-  waiting.set(key, change); book.take([change]); draw(); sync();
+function put(key, data) { putAll([[key, data]]); }
+// A change is always newer than what it changes, also when the Kindle's clock runs ahead of this one.
+function putAll(list) {
+  const made = list.map(([key, data]) => {
+    const at = Math.max(Math.floor(Date.now() / 1000), (book[key[0]]?.get(key.slice(2))?.at ?? 0) + 1);
+    return { key, at, data: { ...data, at } };
+  });
+  for (const c of made) waiting.set(c.key, c);
+  keep(); book.take(made); draw(); sync();
 }
 
 export const ago = (ms) => { const m = Math.round((Date.now() - ms) / 6e4); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
@@ -56,17 +63,19 @@ function draw() {
   $("nav a[href='#words']").hidden = on.words === "off";
   $("#habits").hidden = on.habits === "off";
   $("#status").textContent = offline ? "Offline. Your changes are kept and will be sent." : !kindle ? "No Kindle connected yet" : kindle.seen ? `Synced ${ago(kindle.seen)}` : "Waiting for the first sync";
-  const at = location.hash === "#mine" ? "#kindle" : location.hash, page = PAGES.find((p) => "#" + p === at) ?? "kindle";
+  const at = location.hash === "#mine" ? "#kindle" : location.hash.startsWith("#send=") ? "#library" : location.hash, page = PAGES.find((p) => "#" + p === at) ?? "kindle";
   for (const m of document.querySelectorAll("main")) m.hidden = m.id !== page;
   for (const a of document.querySelectorAll("nav a")) a.toggleAttribute("aria-current", a.hash === "#" + page);
   if (page === "today") { drawDay(); drawMonth(); drawHabits(); }
   if (page === "library") library.draw();
   if (page === "words") learn.draw();
-  if (page === "kindle") mine.draw(); else mine.forget();
+  if (page === "kindle") mine.draw();
   if (page === "notes") { drawHighlights(); drawWords(); }
   drawSettings();
   if (held && !document.activeElement?.dataset?.f) document.querySelector(`[data-f="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
 }
+
+const held = (n, key) => { n.dataset.f = key; return n; };
 
 // A plain month, for picking a day. A dot means something is still to do there.
 function drawMonth() {
@@ -97,9 +106,9 @@ function drawDay() {
     if (t.kind === "event") return make("li", { className: "event" }, make("label", {}, t.text), make("small", { textContent: t.time ?? "" }));
     const done = book.isDone(t.id, picked), streak = t.kind === "habit" ? book.streak(t.id, picked) : 0;
     const tick = (e) => put(`m:${t.id}|${t.kind === "habit" || e.target.checked ? picked : book.doneOn.get(t.id) ?? picked}`, { done: e.target.checked });
-    return make("li", {}, make("label", { className: done ? "done" : "" }, make("input", { type: "checkbox", checked: done, disabled: picked > today, onchange: tick }), t.text),
+    return make("li", {}, make("label", { className: done ? "done" : "" }, held(make("input", { type: "checkbox", checked: done, disabled: picked > today, onchange: tick }), "tick." + t.id), t.text),
       make("small", { textContent: streak > 1 ? `${streak} in a row` : t.time ?? (t.auto ? "counts itself" : "") }),
-      make("button", { className: "plain", textContent: "Remove", ariaLabel: `Remove ${t.text}`, onclick: () => { const { id, ...rest } = t; put("t:" + id, { ...rest, id, gone: today }); } }));
+      make("button", { className: "plain", textContent: "Remove", ariaLabel: `Remove ${t.text}`, onclick: () => { if (t.kind === "habit" && !confirm(`Remove the habit ${t.text}?`)) return; const { id, ...rest } = t; put("t:" + id, { ...rest, id, gone: today }); $("#add input").focus({ preventScroll: true }); } }));
   });
   $("#day ul").replaceChildren(...(items.length ? items : [make("li", { className: "quiet", textContent: "Nothing planned." })]));
 }
@@ -142,10 +151,15 @@ function drawWords() {
 
 function drawSettings() {
   const { kindle, calendar } = state.about;
-  $("#paired").textContent = !kindle ? "Not connected." : kindle.seen ? `Connected, last synced ${ago(kindle.seen)}.` : "Connected, not synced yet.";
+  $("#code").textContent = kindle ? "Connect another" : "Connect a Kindle";
+  $("#paired").textContent = !kindle ? "Not connected." : kindle.seen ? `Connected, last synced ${ago(kindle.seen)}.` : "Connected. Tap Sync on the Kindle.";
+  const { build, device } = state.about;
+  $("#version").textContent = build ? `Tindle OS, version ${build}. ${!device?.build ? "" : device.build < build ? `Your Kindle has version ${device.build} and updates with its next sync.` : "Your Kindle has it too."}` : "";
   $("#cancel").hidden = !kindle;
   $("#code").classList.toggle("line", !!kindle);
-  if (kindle?.seen) $("#shown").replaceChildren();
+  // The code stays up until it's used or has run out.
+  if (code && ((kindle && !kindle.seen) || Date.now() - code.at > 6e5)) code = null;
+  $("#shown").replaceChildren(...(code ? ["On the Kindle: More, Connection, Connect your website. Type this within ten minutes:", make("strong", { textContent: `${code.code.slice(0, 4)} ${code.code.slice(4)}` })] : []));
   drawCalendar(calendar);
 }
 
@@ -180,19 +194,27 @@ $("#add").onsubmit = (e) => {
   put("t:" + id, { id, ...h });
 };
 $("#highlights input").oninput = drawHighlights;
-$("#settings-open").onclick = () => { replacing = false; delete $("#cal-problem").dataset.said; $("#calendar").reset(); drawSettings(); $("#settings").showModal(); };
+function settings() { replacing = false; delete $("#cal-problem").dataset.said; $("#calendar").reset(); drawSettings(); $("#settings").showModal(); }
+$("#settings-open").onclick = settings;
 for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.closest("dialog").close();
-$("#code").onclick = () => showCode(state, $("#shown"));
-$("#cancel").onclick = async () => { took({ kindle: null, ...(await api("kindle", "DELETE")) }); draw(); };
+// A button that asks the website something: whatever goes wrong is said right under it.
+const asks = (id, job) => { const b = $(id); b.onclick = async () => { b.disabled = true; try { await job(); } catch (e) { alert(e.message); } b.disabled = false; }; };
+asks("#code", async () => { code = { ...(await api("code", "POST", {})), at: Date.now() }; drawSettings(); });
+asks("#cancel", async () => { if (!confirm("Disconnect the Kindle? It stops syncing until you connect it again. Nothing on it is lost.")) return; took({ kindle: null, ...(await api("kindle", "DELETE")) }); draw(); });
 $("#settings").addEventListener("close", () => $("#calendar").reset());
 $("#cal-replace").onclick = () => { replacing = !replacing; $("#calendar").reset(); draw(); if (replacing) $("#calendar input").focus(); };
 $("#cal-remove").onclick = () => { if (confirm("Stop showing this calendar?")) sendCalendar(""); };
 $("#calendar").onsubmit = (e) => { e.preventDefault(); sendCalendar($("#calendar input").value.trim()); };
-$("#backup").onclick = async () => {
+asks("#backup", async () => {
   const all = await api("sync", "POST", { since: 0 }), a = make("a", { href: URL.createObjectURL(new Blob([JSON.stringify(all.changes, null, 1)], { type: "application/json" })), download: `tindle-${state.today}.json` });
-  a.click(); URL.revokeObjectURL(a.href);
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+});
+const leave = (path) => async () => {
+  if (waiting.size) await sync();
+  if (waiting.size && !confirm("Some changes haven't been sent yet and would be lost. Sign out anyway?")) return;
+  await api(path, "POST", {}); localStorage.clear(); location.reload();
 };
-$("#logout").onclick = async () => { await api("logout", "POST", {}); localStorage.clear(); location.reload(); };
+asks("#logout", leave("logout")); asks("#logout-all", leave("logout?all"));
 $("#login").onsubmit = async (e) => {
   e.preventDefault();
   $("#login .problem").textContent = "";
@@ -205,7 +227,7 @@ function start() {
     took(r);
     if (waiting.size) { book.take([...waiting.values()]); sync(); }
     show(true); draw();
-  }, (e) => { if (e.message !== "Sign in again.") { offline = true; show(true); draw(); } });
+  }, (e) => { if (e.message !== "Sign in again.") { if (waiting.size) book.take([...waiting.values()]); show(true); draw(); } });
 }
 state.took = took;
 addEventListener("hashchange", () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); draw(); scrollTo(0, 0); });
@@ -218,6 +240,7 @@ const wake = () => {
 document.addEventListener("visibilitychange", wake);
 // Once a minute, or every twenty seconds while something is on its way to or from the Kindle.
 setInterval(() => { if (Date.now() - synced >= (pending() ? 19000 : 59000)) wake(); }, 5000);
+addEventListener("online", wake);
 matchMedia("(max-width: 40rem)").addEventListener("change", () => { if (!$("#app").hidden) draw(); });
 library.start(state); mine.start(state); learn.start(state);
 start();

@@ -116,9 +116,13 @@ local function touch(key)
     Store.pending[#Store.pending + 1] = json.encode({ k = letter, i = id, d = Store.kinds[letter][id] })
 end
 
+-- Newer than what it replaces, also when the website's clock runs ahead of this one. Otherwise the
+-- change would count as old news and never arrive.
+local function stamp(before) return math.max(now(), (before and tonumber(before.at) or 0) + 1) end
+
 -- Change any record and queue it for the website.
 function Store.put(letter, id, data, at)
-    data.at = at or now()
+    data.at = at or stamp(Store.kinds[letter][id])
     Store.kinds[letter][id] = data
     touch(letter .. ":" .. id)
 end
@@ -141,7 +145,7 @@ end
 -- Is this habit meant for this day? `on` lists weekdays, 1 = Sunday; none means every day.
 function Store.due(t, day)
     if t.kind ~= "habit" or t.day > day or (t.gone and t.gone <= day) then return false end
-    if not t.on or t.on == "" then return true end
+    if type(t.on) ~= "string" or t.on == "" then return true end
     local y, m, d = Store.parse(day)
     return t.on:find(tostring(os.date("*t", os.time{ year = y, month = m, day = d, hour = 12 }).wday), 1, true) ~= nil
 end
@@ -164,7 +168,7 @@ function Store.remove(id)
     local thing = Store.things[id]
     if not thing then return end
     thing.gone = Store.today()
-    thing.at = now()
+    thing.at = stamp(thing)
     touch("t:" .. id)
     Store.reindex()
     Store.save()
@@ -184,7 +188,7 @@ function Store.setDone(id, day, done)
     if thing.kind ~= "habit" and not done then day = Store.done_on[id] or day end
     local key = id .. "|" .. day
     local before = Store.marks[key] and Store.marks[key].done
-    Store.marks[key] = { done = done, at = now() }
+    Store.marks[key] = { done = done, at = stamp(Store.marks[key]) }
     touch("m:" .. key)
     if done ~= (before or false) then
         Store.by_day[day] = math.max(0, (Store.by_day[day] or 0) + (done and 1 or -1))
@@ -286,6 +290,7 @@ function Store.accept(sent, reply)
         if where and (not where[id] or where[id].at <= c.at) then
             where[id] = c.data
             where[id].at = c.at
+            if c.key:sub(1, 1) == "e" and c.data.gone then where[id] = nil end -- an appointment that's off needs no memory
             Store.dirty[c.key] = nil
             Store.stale[c.key:sub(1, 1)] = true
             news = news + 1

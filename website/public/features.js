@@ -6,12 +6,12 @@ import { music } from "./music.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 const FEATURES = [
-  ["habits", "Habits", "A year of small squares for your reading and each habit."],
-  ["words", "Words", "Five new words a day, and how to say them."],
-  ["sudoku", "Sudoku", "A new puzzle every day, and more when you want."],
-  ["focus", "Focus timer", "Work for a while, then rest. It counts your rounds."],
-  ["music", "Music", "Play, pause and skip Spotify from the Kindle."],
-  ["claude", "Claude usage", "How much of your Claude limits you've used."],
+  ["habits", "Habits", "A year of squares for each habit"],
+  ["words", "Words", "Five new words a day"],
+  ["sudoku", "Sudoku", "A new puzzle every day"],
+  ["focus", "Focus timer", "Work, then rest"],
+  ["music", "Music", "Spotify's buttons"],
+  ["claude", "Claude usage", "What's left of your limits"],
 ];
 const WHERE = [["Bottom bar", "bar"], ["Under More", "more"], ["Off", "off"]];
 const nameOf = (id) => FEATURES.find((f) => f[0] === id)[1];
@@ -25,6 +25,14 @@ export function picks(title, choices, now, pick, key, ...says) {
   }));
   row.setAttribute("role", "group"); row.setAttribute("aria-label", title);
   return make("div", { className: "choice" }, make("h3", { textContent: title }), ...says, row);
+}
+
+// The same in one line, for what has many choices or is rarely touched.
+export function choice(title, choices, now, pick, key) {
+  const list = make("select", { onchange: (e) => pick(choices[e.target.selectedIndex][1]) }, ...choices.map(([text, v]) => make("option", { textContent: text, selected: v === now })));
+  list.dataset.f = key;
+  if (!choices.some(([, v]) => v === now)) list.selectedIndex = -1;
+  return make("label", { className: "line-choice" }, make("span", { textContent: title }), list);
 }
 
 let state, shown, code = "";
@@ -45,7 +53,7 @@ function focus(on) {
   if (!on) return;
   const { work, rest } = focusOf(), set = (field) => (v) => state.put("s:focus", { work, rest, [field]: v });
   const minutes = (list) => list.map((n) => [`${n} min`, n]);
-  $("#focus-more").replaceChildren(picks("Work for", minutes([15, 25, 45, 60]), work, set("work"), "focus.work"), picks("Then rest for", minutes([5, 10, 15]), rest, set("rest"), "focus.rest"));
+  $("#focus-more").replaceChildren(make("h3", { textContent: "Focus timer" }), choice("Work for", minutes([15, 25, 45, 60]), work, set("work"), "focus.work"), choice("Then rest for", minutes([5, 10, 15]), rest, set("rest"), "focus.rest"));
 }
 
 const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -77,7 +85,7 @@ function claude(on) {
   if (!on) return;
   const u = state.about.usage, ready = u !== undefined;
   if (u?.at && code) code = "";
-  $("#usage").replaceChildren(...(!ready ? [make("p", { className: "quiet", textContent: "This needs the newer website." })] : !u ? [make("p", { className: "quiet", textContent: "No numbers yet. They come from a small program on your Mac." })] : [
+  $("#usage").replaceChildren(...(!ready ? [""] : !u ? [make("p", { className: "quiet", textContent: "No numbers yet. They come from a small program on your Mac." })] : [
     limit("5-hour limit", u.five), limit("Weekly limit", u.week), days(u.days),
     u.today && make("p", { textContent: [Number.isFinite(u.today.tokens) && `Today: ${short.format(u.today.tokens)} tokens`, Number.isFinite(u.today.messages) && `${u.today.messages} messages`].filter(Boolean).join(", ") }),
     make("p", { className: "quiet", textContent: u.at ? `Last sent ${ago(u.at < 1e12 ? u.at * 1000 : u.at)}` : "" })].filter(Boolean)));
@@ -94,9 +102,10 @@ async function copy(b) {
 }
 
 export const features = {
+  says() { const now = featuresOf(state.book), bar = FEATURES.filter((f) => now[f[0]] === "bar").map((f) => f[1]); return bar.length ? bar.join(", ") : "None in the bar"; },
   draw() {
     const now = featuresOf(state.book);
-    for (const [id, name, says] of FEATURES) $("#f-" + id).replaceChildren(picks(name, WHERE, now[id], (v) => choose(id, v), "on." + id, make("p", { className: "quiet", textContent: says })));
+    $("#features").replaceChildren(...FEATURES.map(([id, name, says]) => { const row = choice(name, WHERE, now[id], (v) => choose(id, v), "on." + id); $("span", row).append(make("small", { textContent: says })); return row; }));
     focus(now.focus !== "off");
     music.draw(now.music !== "off");
     claude(now.claude !== "off");
