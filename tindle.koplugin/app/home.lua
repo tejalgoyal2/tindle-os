@@ -1,9 +1,7 @@
 -- Today: the month as a valley you walk through, what there is to do, and the book you're in.
 local Device = require("device")
-local Geom = require("ui/geometry")
 local InputDialog = require("ui/widget/inputdialog")
 local UIManager = require("ui/uimanager")
-local ffiutil = require("ffi/util")
 local Looks = require("tindle/looks")
 local Page = require("tindle/page")
 local Scene = require("tindle/scene")
@@ -62,9 +60,7 @@ function Home:day(day, d)
         return
     end
     local x, w, week = self:spot(d)
-    self.plot.hold = self.growing == day
-    local last = Scene.day(self.bb, self.plot, day, x, w, week)
-    if self.growing == day then self.sapling = last end
+    Scene.day(self.bb, self.plot, day, x, w, week)
     -- The number rides on its hill.
     local nx = x + w * 0.24
     local ny = self.plot.crests[week][math.floor(nx)] + px(62)
@@ -111,7 +107,7 @@ function Home:reading()
         return y - px(6)
     end
     local pw = self:text(book.note, right, y + px(66), 38, { align = "right" })
-    local title = book.title:match("^(.-):%s") or book.title
+    local title = (book.title:match("^(.-):%s") or book.title) .. (book.label and ", " .. book.label or "")
     self:text(title, x, y + px(52), 40, { face = "display", width = right - pw - px(30) - x })
     self:rect(x, y + px(74), right - pw - px(30) - x, px(7), self.PALE, 3)
     self:rect(x, y + px(74), (right - pw - px(30) - x) * (book.read or 0), px(7), self.INK, 3)
@@ -147,7 +143,7 @@ function Home:list(y, bottom)
             else self:frame(M, cy - px(23), px(46), px(46), 4, 23, self.GREY) end
             self:hit(0, y, W, ROW, "tick", t.id)
         end
-        local note = t.time
+        local note = t.time and Page.clock(t.time)
         if t.kind == "habit" then
             local n = Store.streak(t.id, self.picked)
             note = n > 1 and n .. " " .. _("in a row") or t.auto and _("ticks itself")
@@ -162,34 +158,11 @@ end
 function Home:refreshList() self:refresh(0, px(300), self.W, self.H - Page.NAV - px(300)) end
 function Home:refreshStatus() self:refresh(self.W / 2, 0, self.W / 2, px(110)) end
 
--- Something got done, so a tree comes up. E-ink can't glide, but it can take three quick steps.
-function Home:grow()
-    self.growing, self.sapling = self.picked, nil
-    self:refreshList()
-    UIManager:forceRePaint()
-    local t = self.sapling
-    self.growing = nil
-    if t then
-        local full = t[4]
-        local r = Geom:new{ x = math.floor(t[2] - full / 2), y = math.floor(t[3] - full), w = math.floor(full), h = math.floor(full) }
-        for i, part in ipairs{ 0.35, 0.7, 1 } do
-            t[4] = full * part
-            Scene.stand(self.bb, unpack(t))
-            UIManager:setDirty(self, function() return i < 3 and "fast" or "ui", r end)
-            UIManager:forceRePaint()
-            if i < 3 then ffiutil.usleep(110000) end
-        end
-    end
-    self.bb:free() -- the next time it's needed it is drawn whole again
-    self.bb = nil
-end
-
 function Home:tapped(what, arg)
     if what == "tick" then
         if self.picked > self.today then return end
-        local done = not Store.isDone(arg, self.picked)
-        Store.setDone(arg, self.picked, done)
-        if done and self.picked:sub(1, 7) == string.format("%04d-%02d", self.year, self.month) and not self.plot.clean and not self.look.paper then self:grow() else self:refreshList() end
+        Store.setDone(arg, self.picked, not Store.isDone(arg, self.picked))
+        self:refreshList()
     elseif what == "day" then
         self.picked, self.first = arg, 1
         self:refreshList()

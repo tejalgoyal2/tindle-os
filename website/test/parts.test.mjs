@@ -11,7 +11,7 @@ import { findCover } from "../public/files.js";
 import { png as toPng, toGreys } from "../public/greys.js";
 import { place, readName } from "../public/names.js";
 import { readCalendar } from "../src/ics.js";
-import { Book, understand } from "../public/rules.js";
+import { Book, featuresOf, tagName, understand } from "../public/rules.js";
 import { hourOf, moonOf, shape } from "../public/valley.js";
 
 // The same hills, moon and hours as on the Kindle: both sides are held to hills.json.
@@ -103,4 +103,9 @@ assert.equal(raw[1 + 5] >> 4, greys[10], "pixels where they belong");
 writeFileSync(join(dir, "g.png"), file4);
 const [look, ...how] = process.platform === "darwin" ? ["sips", "-g", "pixelWidth"] : ["pngcheck"];
 assert.match(execFileSync(look, [...how, join(dir, "g.png")], { encoding: "utf8" }), /pixelWidth: 65|OK: .*\(65x40/, "a PNG other programs can read");
+const on = (rec) => Object.values(featuresOf({ s: new Map(rec ? [["features", rec]] : []) })).join(" ");
+assert.equal(on(), "bar bar bar more off off", "what a Kindle has until you choose");
+assert.equal(on({ music: "bar", claude: "bar" }), "bar bar bar more more more", "the bar holds three, in order");
+assert.equal(on({ habits: "off", music: "bar", words: "nonsense" }), "off bar bar more bar off");
+assert.deepEqual([tagName("  To   read "), tagName("a|b"), tagName("a:b"), tagName(""), tagName("x".repeat(25))], ["To read", null, null, null, null]);
 console.log("parts good");

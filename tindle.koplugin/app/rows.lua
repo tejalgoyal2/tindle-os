@@ -8,7 +8,7 @@ local Rows = Page:extend{ place = "more", deep = true, title = "", from = 1 }
 
 function Rows:rows() return {} end
 function Rows:back() self.app:go("more") end
-function Rows:crown() self:header(self.title, "more", 151, px(262), _("More"), { moon = { 0.56, 62, 36 } }) return px(274) end
+function Rows:crown() self:header(self.title, "more", 151, px(262), _("More"), { moon = { 0.72, 62, 36 } }) return px(274) end
 
 local function tall(self, r)
     if r.head then return px(84) end
@@ -20,14 +20,14 @@ end
 
 function Rows:compose()
     local W, M, y = self.W, self.M, self:crown()
+    local crown = self.hits
     local rows, bottom = self:rows(), self.H - Page.NAV - px(8)
     local last, used = #rows, y
     for i = self.from, #rows do
         used = used + tall(self, rows[i])
         if used > bottom - (i < #rows and px(64) or 0) then last = i - 1 break end
     end
-    self.hits = {} -- measuring chips left some behind
-    if self.deep then self:hit(W - px(380), 0, px(380), px(170), "back") end
+    for i = #crown, 1, -1 do if crown[i].what == "" then table.remove(crown, i) end end -- measuring chips left some behind
     if last < self.from then last = self.from end
     for i = self.from, last do
         local r = rows[i]
@@ -52,7 +52,7 @@ function Rows:compose()
         end
         y = y + h
     end
-    self.shown = rows
+    self.shown, self.low = rows, y
     if last < #rows or self.from > 1 then
         self:text(last < #rows and _("More below") or _("Back to the top"), W / 2, bottom - px(12), 34, { align = "center", color = self.GREY })
         self:hit(W / 4, bottom - px(60), W / 2, px(68), "turn", last < #rows and last + 1 or 1)

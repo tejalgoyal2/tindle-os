@@ -5,7 +5,7 @@ import { translate } from "./lua.mjs";
 
 const app = new URL("../tindle.koplugin/app/", import.meta.url);
 // These hold up a real KOReader or talk to the website; koreader.js has its own.
-const NOT = new Set(["guard", "link", "sync", "harvest"]);
+const NOT = new Set(["guard", "link", "sync", "live", "harvest"]);
 const names = readdirSync(app).filter((f) => f.endsWith(".lua") && !NOT.has(f.slice(0, -4)));
 const code = names.map((f) => `${JSON.stringify(f.slice(0, -4))}: ${translate(readFileSync(new URL(f, app), "latin1"), f)}`);
 const files = Object.fromEntries(["art/grain", ...readdirSync(new URL("data/", app)).map((f) => "data/" + f)].map((f) => [f, readFileSync(new URL(f, app), "latin1")]));

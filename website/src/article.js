@@ -7,7 +7,7 @@ const BLOCK = new Set(["p", "div", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6
 const NOISE = /comment|sidebar|share|social|related|promo|subscribe|newsletter|cookie|banner|advert|\bads?\b|breadcrumb|popup|modal|toolbar|paywall|recommend/i;
 const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", mdash: "—", ndash: "–", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", copy: "©", reg: "®", trade: "™", deg: "°", eacute: "é", egrave: "è", middot: "·", bull: "•", times: "×", laquo: "«", raquo: "»" };
 
-const decode = (s) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (all, e) => {
+export const decode = (s) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (all, e) => {
   if (e[0] !== "#") return NAMED[e] ?? all;
   const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
   return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : "";

@@ -1,6 +1,8 @@
--- More: the light first, because that's what you reach for, then everything there is to set.
-local UIManager = require("ui/uimanager")
+-- More: what you reach for first, then the pages that aren't in the bottom bar, the light, and a way
+-- to everything there is to set. All of it on one screen.
+local Features = require("tindle/features")
 local Light = require("tindle/light")
+local Looks = require("tindle/looks")
 local Power = require("tindle/power")
 local Rows = require("tindle/rows")
 local Sync = require("tindle/sync")
@@ -8,49 +10,81 @@ local _ = require("gettext")
 local px = Rows.px
 
 local More = Rows:extend{ title = _("More"), deep = false }
+local TOP = px(282)
+
+local function wifi(self)
+    local on, busy = self.app:wifi()
+    return on and (busy and _("Joining") or _("Wi-Fi on")) or busy and _("Turning off") or _("Wi-Fi off"), on
+end
+
+function More:tiles(list, y, h)
+    local gap = px(20)
+    local w = (self.W - 2 * self.M - (#list - 1) * gap) / #list
+    for i, t in ipairs(list) do
+        local x = self.M + (i - 1) * (w + gap)
+        self:rect(x, y, w, h, t.on and self.SLATE or self.MIST, 34)
+        self:icon(t.icon, x + w / 2, y + h * 0.38, 58, t.on and 255 or 0x33)
+        self:text(t.text, x + w / 2, y + h - px(28), 30, { align = "center", color = t.on and self.WHITE, width = w - px(16) })
+        self:hit(x, y, w, h, "do", t.go)
+    end
+end
 
 function More:crown()
     local land = self:header(_("More"), "more", 151, px(262), nil, { moon = { 0.56, 62, 36 } })
     self:traveller(land, 0.7)
-    -- Four things you'd want without looking for them.
-    local tiles = {
-        { "i-refresh", self.app:busy() or _("Sync"), function(p) p.app:update(true) end },
-        { "i-wifi", self.app:wifiOn() and _("Wi-Fi on") or _("Wi-Fi off"), function(p) p.app:toggleWifi() end, self.app:wifiOn() },
-        { "i-night", _("Dark"), function() Light.toggleNight() end, Light.night() },
-        { "i-clock", _("Desk clock"), function(p) p.app:go("desk") end },
-    }
-    local gap = px(20)
-    local w = (self.W - 2 * self.M - 3 * gap) / 4
-    for i, t in ipairs(tiles) do
-        local x, y = self.M + (i - 1) * (w + gap), px(282)
-        self:rect(x, y, w, px(166), t[4] and self.SLATE or self.MIST, 34)
-        self:icon(t[1], x + w / 2, y + px(62), 62, t[4] and 255 or 0x33)
-        self:text(t[2], x + w / 2, y + px(134), 30, { align = "center", color = t[4] and self.WHITE, width = w - px(16) })
+    local net, on = wifi(self)
+    self:tiles({
+        { icon = "i-refresh", text = self.app:busy() or _("Sync"), go = function(p) p.app:update(true) end },
+        { icon = "i-wifi", text = net, on = on, go = function(p) p.app:toggleWifi() end },
+        { icon = "i-night", text = _("Dark"), on = Light.night(), go = function() Light.toggleNight() end },
+        { icon = "i-clock", text = _("Desk clock"), go = function(p) p.app:go("desk") end },
+    }, TOP, px(158))
+    local _bar, more = Features.split()
+    if #more == 0 then return TOP + px(170) end
+    local list = {}
+    for i, f in ipairs(more) do list[i] = { icon = "i-" .. f[1], text = f[2], go = function(p) p.app:go(f[1]) end } end
+    if #more <= 2 then -- one or two would be odd as tall blocks
+        local w = (self.W - 2 * self.M - (#more - 1) * px(20)) / #more
+        for i, t in ipairs(list) do self:button(t.text, self.M + (i - 1) * (w + px(20)), TOP + px(176), w, px(104), "do", t.go, false, t.icon) end
+        return TOP + px(292)
     end
-    self.tiles = { w = w, gap = gap, list = tiles }
-    return px(462)
+    self:tiles(list, TOP + px(176), px(146))
+    return TOP + px(334)
+end
+
+function More:rows()
+    local list = {}
+    if Light.has() then list[#list + 1] = { icon = "i-light", text = _("Light"), steps = Light.get, set = Light.set } end
+    if Light.warms() then list[#list + 1] = { icon = "i-warm", text = _("Warmth"), steps = Light.warmth, set = Light.setWarmth } end
+    return list
 end
 
 function More:compose()
     Rows.compose(self)
-    for i, t in ipairs(self.tiles.list) do self:hit(self.M + (i - 1) * (self.tiles.w + self.tiles.gap), px(282), self.tiles.w, px(166), "do", t[3]) end
-end
-
-function More:rows()
     local function open(what) return function(p) p.app:go("setup", { what = what }) end end
-    local list, battery, status = {}, Power.now(), self.app:status()
-    local function add(r) list[#list + 1] = r end
-    if Light.has() then add{ icon = "i-light", text = _("Light"), steps = Light.get, set = Light.set } end
-    if Light.warms() then add{ icon = "i-warm", text = _("Warmth"), steps = Light.warmth, set = Light.setWarmth } end
-    add{ icon = "i-calendar", text = _("Calendar"), note = _("How the month looks"), go = open("calendar") }
-    add{ icon = "i-size", text = _("Reading"), note = _("Text, margins, page turns"), go = open("reading") }
-    add{ icon = "i-moon", text = _("Sleep"), note = _("When it sleeps, and what it shows then"), go = open("sleep") }
-    add{ icon = "i-battery", text = _("System"), value = battery.full .. "%", note = _("Battery, memory and storage"), go = open("system") }
-    add{ icon = "i-globe", text = _("Your website"), value = Sync.paired() and (status and _("Synced") .. " " .. status) or _("Not connected"), note = Sync.paired() and Sync.settings().url:gsub("^https?://", "") or nil, go = open("website") }
-    add{ icon = "i-power", text = _("Restart, turn off or leave"), go = open("power") }
-    return list
+    local battery, status = Power.now(), self.app:status()
+    local cells = {
+        { "i-calendar", _("Calendar"), Looks.get().title or _("How the month looks"), open("calendar") },
+        { "i-size", _("Reading"), _("Text, margins, manga"), open("reading") },
+        { "i-moon", _("Screen and sleep"), _("Evening light, what it shows"), open("screen") },
+        { "i-list", _("What's on it"), _("Choose your pages"), open("features") },
+        { "i-wifi", _("Wi-Fi and Bluetooth"), wifi(self), open("wireless") },
+        { "i-globe", _("Your website"), Sync.paired() and (status and _("Synced") .. " " .. status or _("Connected")) or _("Not connected"), open("website") },
+        { "i-chip", _("System"), battery.full .. "%, " .. _("memory, storage"), open("system") },
+        { "i-power", _("Restart or leave"), _("Also sleep and turn off"), open("power") },
+    }
+    local gap = px(16)
+    local w, h, y = (self.W - 2 * self.M - gap) / 2, px(122), self.low + px(12)
+    for i, c in ipairs(cells) do
+        local x, cy = self.M + (i - 1) % 2 * (w + gap), y + math.floor((i - 1) / 2) * (h + gap)
+        self:rect(x, cy, w, h, self.MIST, 28)
+        self:icon(c[1], x + px(56), cy + h / 2, 50, 0x44)
+        self:text(c[2], x + px(108), cy + px(54), 38, { width = w - px(124) })
+        self:text(c[3], x + px(108), cy + px(95), 28, { color = self.GREY, width = w - px(124) })
+        self:hit(x, cy, w, h, "do", c[4])
+    end
 end
 
-function More:refreshStatus() self:refresh(0, px(270), self.W, px(190)) end
+function More:refreshStatus() self:refresh() end
 
 return More

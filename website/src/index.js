@@ -1,5 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { bind, readPage } from "./article.js";
+import * as music from "./music.js";
+import { MOST, printPage, titleOf } from "./page.js";
+import { usageFrom } from "./usage.js";
 import { readCalendar } from "./ics.js";
 import pack from "../build/app.pack";
 
@@ -13,6 +16,7 @@ const json = (data, status = 200, headers = {}) =>
   Response.json(data, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
 const no = (status, error) => json({ error }, status);
 const HEX16 = /^[0-9a-f]{16}$/;
+const LOCAL = ["localhost", "127.0.0.1", "host.docker.internal"];
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 const token = () => hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -39,12 +43,31 @@ const DEVICE = {
 };
 const deviceFrom = (d) => Object.fromEntries(Object.entries(DEVICE).map(([k, ok]) => [k, ok(Object.hasOwn(d, k) ? d[k] : undefined)]).filter(([, v]) => v !== undefined));
 
+// Calendar links are https only. A copy running on your own computer may also read from itself.
+const plain = (u, local) => u.protocol === "https:" || (local && u.protocol === "http:" && LOCAL.includes(u.hostname));
+const safe = (link, request) => URL.canParse(link) && plain(new URL(link), LOCAL.includes(new URL(request.url).hostname));
+// Redirects are walked by hand so none can step down to http.
+async function follow(link, local) {
+  const signal = AbortSignal.timeout(12000);
+  for (let hop = 0, at = new URL(link); hop < 6; hop++) {
+    if (!plain(at, local)) break;
+    const r = await fetch(at.href, { redirect: "manual", signal });
+    if (r.ok) return r;
+    const to = r.headers.get("location");
+    if (r.status < 300 || r.status > 399 || !to) break;
+    at = new URL(to, at);
+  }
+  throw new Error("no calendar");
+}
+
+const fileName = (s) => s.replace(/[\/\\\x00-\x1f:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().replace(/^[. ]+/, "").slice(0, 120).trim();
+
 // The covers chosen in a manga setting.
 const frontsIn = (data) => new Set(Object.values(data?.fronts ?? {}).filter((id) => typeof id === "string" && HEX16.test(id)));
 
 export default {
   fetch(request, env) {
-    const url = new URL(request.url), local = ["localhost", "127.0.0.1", "host.docker.internal"].includes(url.hostname);
+    const url = new URL(request.url), local = LOCAL.includes(url.hostname);
     // Nothing is ever said in the clear: not the page, not the password, not the Kindle's key.
     if (url.protocol === "http:" && !local) {
       if (request.method !== "GET" && request.method !== "HEAD") return no(403, "Use https.");
@@ -124,7 +147,8 @@ export class Box extends DurableObject {
     const cookie = request.headers.get("cookie")?.match(/(?:^|; )tindle=(\w{64})/)?.[1];
     if (!bearer && !cookie) return null;
     const row = this.one("SELECT * FROM pass WHERE hash = ?", await sha(bearer ?? cookie));
-    if (!row || row.who !== (bearer ? "kindle" : "web")) return null;
+    // A key is the Kindle's or the Mac's usage counter's; a cookie is a browser's.
+    if (!row || !(bearer ? ["kindle", "usage"] : ["web"]).includes(row.who)) return null;
     if (row.who === "web") {
       if (Date.now() - row.seen > STAY) { this.sql.exec("DELETE FROM pass WHERE hash = ?", row.hash); return null; }
       if (Date.now() - row.seen > 864e5) this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), row.hash);
@@ -139,8 +163,13 @@ export class Box extends DurableObject {
     try {
       if (did("POST", "login")) return await this.login(request, url);
       if (did("POST", "pair")) return await this.pair(request);
+      // Spotify sends people back without our cookie: the one-time state stands in for it.
+      if (did("GET", "music", "back")) return (await music.back(this, url)) ?? no(403, "That link has run out. Connect Spotify again.");
       const me = await this.who(request);
       if (!me) return no(401, "Sign in first.");
+      // The usage counter may do one thing, and nobody else may do it.
+      if (did("PUT", "usage")) return me.who === "usage" ? await this.putUsage(request) : no(403, "Only your Mac can send these.");
+      if (me.who === "usage") return no(403, "This key only sends usage numbers.");
 
       if (a === "kindle" && me.who === "kindle") {
         if (did("POST", "kindle", "sync")) return await this.kindleSync(request, me);
@@ -150,6 +179,9 @@ export class Box extends DurableObject {
         if (did("GET", "kindle", "covers")) return this.sendFront(c);
         if (did("GET", "kindle", "app")) return this.sendApp(c);
         if (did("GET", "kindle", "look")) return this.sendLook(c);
+        if (did("GET", "kindle", "live") && c === "music") return json(await music.state(this));
+        if (did("POST", "kindle", "live") && c === "music") return await this.playMusic(request);
+        if (did("GET", "kindle", "live") && c === "claude") return json(this.note("usage") ?? { error: "No numbers yet. Connect your Mac on the website." });
         if (request.method === "POST" && b === "books" && url.pathname.endsWith("/got")) return this.gotBook(c);
         return no(404, "Nothing here.");
       }
@@ -166,11 +198,22 @@ export class Box extends DurableObject {
       }
       if (did("POST", "calendar")) return await this.setCalendar(request);
       if (did("POST", "article")) return await this.article(request);
+      if (did("POST", "page")) return await this.page(request);
+      if (did("GET", "music") && !b) return json(await music.state(this));
+      if (did("POST", "music") && !b) return await this.playMusic(request);
+      if (did("GET", "music", "start")) return (await music.start(this, url)) ?? no(400, "Add your Spotify app id first.");
+      if (did("PUT", "music", "app")) return music.setApp(this, (await request.json())?.id) ? json(this.about()) : no(400, "A Spotify app id is 32 letters and numbers.");
+      if (did("DELETE", "music") && !b) { music.unlink(this); return json(this.about()); }
+      if (did("DELETE", "usage")) {
+        this.sql.exec("DELETE FROM pass WHERE who = 'usage'");
+        this.note("usage", null);
+        return json(this.about());
+      }
       if (did("POST", "logout")) {
         this.sql.exec("DELETE FROM pass WHERE hash = ?", me.hash);
         return json({}, 200, { "set-cookie": "tindle=; Path=/; Max-Age=0" });
       }
-      if (did("POST", "code")) return this.code();
+      if (did("POST", "code")) return await this.code(request);
       if (did("DELETE", "kindle")) { this.sql.exec("DELETE FROM pass WHERE who = 'kindle'"); return json(this.about()); }
       if (did("POST", "books") && !b) return await this.startBook(request);
       if (did("GET", "books") && c === "cover") return this.sendCover(b);
@@ -207,25 +250,41 @@ export class Box extends DurableObject {
     return json({}, 200, { "set-cookie": `tindle=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${STAY / 1000}${secure}` });
   }
 
-  code() {
+  async code(request) {
+    const what = (await request.json().catch(() => null))?.for === "usage" ? "usage" : "kindle";
     const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // easy to type on the Kindle
     const code = [...crypto.getRandomValues(new Uint8Array(8))].map((n) => letters[n % 24]).join("");
-    this.note("code", { code, until: Date.now() + 6e5 });
+    this.note("code", { code, for: what, until: Date.now() + 6e5 });
     return json({ code });
   }
 
   async pair(request) {
     if (await this.blocked(request, "pair")) return no(429, "Too many tries.");
-    const { code } = await request.json();
+    const { code, for: meant } = await request.json();
     const want = this.note("code");
     if (!want || Date.now() > want.until || code !== want.code) { await this.wrong(request, "pair"); return no(403, "Wrong code."); }
+    const what = want.for ?? "kindle";
+    // Whoever says what they are can't use up, or replace, the other one's place.
+    if (meant && meant !== what) return no(403, "That code is for something else.");
     this.note("code", null);
     await this.right(request, "pair");
     const key = token();
-    this.sql.exec("DELETE FROM pass WHERE who = 'kindle'"); // one Kindle, one key
-    this.note("device", null); // and nothing is known about the new one yet
-    this.sql.exec("INSERT INTO pass VALUES (?, 'kindle', ?, NULL)", await sha(key), Date.now());
-    return json({ key });
+    this.sql.exec("DELETE FROM pass WHERE who = ?", what); // one of each, one key each
+    if (what === "kindle") this.note("device", null); // and nothing is known about the new one yet
+    this.sql.exec("INSERT INTO pass VALUES (?, ?, ?, NULL)", await sha(key), what, Date.now());
+    return json({ key, for: what });
+  }
+
+  async playMusic(request) {
+    const what = (await request.json())?.do;
+    return music.DOES.includes(what) ? json(await music.control(this, what)) : no(400, "That didn't look right.");
+  }
+
+  async putUsage(request) {
+    const text = await request.text();
+    if (text.length > 20000) return no(413, "That's too much.");
+    this.note("usage", usageFrom(JSON.parse(text)));
+    return json({});
   }
 
   // Newest change to a thing wins; hand back everything the caller hasn't seen.
@@ -235,9 +294,10 @@ export class Box extends DurableObject {
     const mine = new Map();
     for (const c of Array.isArray(changes) ? changes.slice(0, 20000) : []) {
       const data = JSON.stringify(c?.data ?? null);
-      // t things, m marks, h highlights, w words, r reading by day, b books on the Kindle, s settings.
+      // t things, m marks, h highlights, w words, r reading by day, b books on the Kindle, s settings,
+      // f focus rounds by day.
       // Events (e) only ever come from the calendar link.
-      if (!/^[tmhwrsb]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 12000 || data[0] !== "{") continue;
+      if (!/^[tmhwrsbf]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 12000 || data[0] !== "{") continue;
       const at = Math.min(Math.floor(c.at), limit);
       const old = this.one("SELECT at, data FROM record WHERE key = ?", c.key);
       if (old && old.at > at) continue;
@@ -261,13 +321,27 @@ export class Box extends DurableObject {
     return {
       books: this.sql.exec("SELECT id, name, size, state, at, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state != 'arriving' ORDER BY at DESC LIMIT 3000").toArray(),
       kindle: kindle ? { seen: kindle.seen } : null,
-      calendar: this.note("calendar"),
+      calendar: this.calendar(),
+      room: { used: this.waiting(), most: ROOM },
+      music: music.linked(this),
+      usage: this.note("usage"),
       pictures: this.sql.exec("SELECT id, name, size, at FROM picture ORDER BY at DESC").toArray(),
       device: this.note("device"),
       power: this.note("power") ?? [],
       covers: this.sql.exec("SELECT substr(book, 3) AS id FROM cover WHERE book LIKE 'b:%'").toArray().map((c) => c.id),
       build: APP.build,
     };
+  }
+
+  // Bytes waiting here for the Kindle.
+  waiting() { return this.one("SELECT COALESCE(SUM(size), 0) AS n FROM book WHERE state != 'delivered'").n; }
+
+  // The calendar link opens the whole calendar to anyone who has it, so only its host is ever told.
+  calendar() {
+    const cal = this.note("calendar");
+    if (!cal) return null;
+    const events = this.one("SELECT COUNT(*) AS n FROM record WHERE key LIKE 'e:%' AND json_extract(data, '$.gone') IS NULL").n;
+    return { host: URL.canParse(cal.url) ? new URL(cal.url).host : "", checked: cal.checked, events, ...(cal.error ? { error: cal.error } : {}) };
   }
 
   async kindleSync(request, me) {
@@ -284,6 +358,8 @@ export class Box extends DurableObject {
     reply.pictures = this.sql.exec("SELECT id, size FROM picture").toArray();
     reply.build = APP.build;
     reply.looks = Object.fromEntries(Object.entries(APP.looks).map(([id, l]) => [id, l.sha]));
+    const features = JSON.parse(this.one("SELECT data FROM record WHERE key = 's:features'")?.data ?? "null");
+    if (["bar", "more"].includes(features?.claude)) reply.claude = this.note("usage") ?? undefined;
     return json(reply);
   }
 
@@ -295,9 +371,12 @@ export class Box extends DurableObject {
   }
 
   async setCalendar(request) {
-    const { url } = await request.json();
+    const sent = (await request.json())?.url ?? "";
+    let link = typeof sent === "string" ? sent.trim().replace(/^webcal:\/\//i, "https://") : null;
+    if (link && !(link.length <= 2000 && safe(link, request))) return no(400, "Paste a calendar link that starts with https:// or webcal://.");
+    if (link === null) return no(400, "That didn't look right.");
     const old = this.note("calendar")?.url;
-    this.note("calendar", url ? { url: String(url).trim().replace(/^webcal:/i, "https:"), checked: 0 } : null);
+    this.note("calendar", link ? { url: link, checked: 0, local: LOCAL.includes(new URL(request.url).hostname) } : null);
     await this.refreshCalendar(true, old !== this.note("calendar")?.url);
     return json({ ...this.merge({}), ...this.about() });
   }
@@ -310,13 +389,13 @@ export class Box extends DurableObject {
     if (cal) {
       cal.checked = Date.now();
       try {
-        const r = await fetch(cal.url, { signal: AbortSignal.timeout(12000) });
-        if (!r.ok) throw new Error("status " + r.status);
+        const r = await follow(cal.url, cal.local);
         const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
         found = readCalendar(await r.text(), this.note("zone") ?? "UTC", day(-31), day(120)).slice(0, 1500);
         delete cal.error;
-      } catch (e) {
-        console.warn("calendar:", e.message);
+      } catch {
+        // Never the reason: a fetch's own words can carry the link, which is a secret.
+        console.warn("calendar: couldn't read it");
         cal.error = "Couldn't read that calendar link.";
         this.note("calendar", cal);
         if (!different) return; // a hiccup: keep showing the last good copy
@@ -346,8 +425,25 @@ export class Box extends DurableObject {
       if (r.ok && /html/.test(r.headers.get("content-type") ?? "")) page = readPage((await r.text()).slice(0, 4e6), r.url || url);
     } catch { return no(502, "Couldn't open that page."); }
     if (!page) return no(422, "Couldn't find an article on that page. It may need a login or load its text later.");
-    const data = await bind(page, url, get);
-    const id = token().slice(0, 16), name = page.title.replace(/[\/\\\x00-\x1f:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".epub";
+    return this.shelve(fileName(page.title) + ".epub", await bind(page, url, get));
+  }
+
+  async page(request) {
+    const big = () => no(413, "That page is over 8 MB.");
+    if (Number(request.headers.get("content-length")) > 2.5 * MOST) return big();
+    const { name, html } = (await request.json()) ?? {};
+    if (typeof html !== "string" || !html.trim()) return no(400, "That page is empty.");
+    if (new TextEncoder().encode(html).length > MOST) return big();
+    const given = typeof name === "string" ? fileName(name.replace(/\.(html?|pdf)$/i, "")) : "";
+    const made = await printPage(this.env, html);
+    if (!made.data) return no(made.status, made.error);
+    if (this.waiting() + made.data.length > ROOM) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
+    return this.shelve((given || fileName(titleOf(html)) || "Page") + ".pdf", made.data);
+  }
+
+  // Something made here joins the articles shelf.
+  shelve(name, data) {
+    const id = token().slice(0, 16);
     this.sql.exec("INSERT INTO book (id, name, size, state, at, shelf) VALUES (?, ?, ?, 'arriving', ?, 'articles')", id, name, data.length, Date.now());
     for (let n = 0; n * PIECE < data.length; n++) this.sql.exec("INSERT INTO piece VALUES (?, ?, ?)", id, n, data.slice(n * PIECE, (n + 1) * PIECE).buffer);
     return this.finishBook(id);
@@ -360,8 +456,7 @@ export class Box extends DurableObject {
     if (!(size > 0)) return no(400, "That file is empty.");
     // Uploads that never finished don't get to hold on to space.
     for (const b of this.sql.exec("SELECT id FROM book WHERE state = 'arriving' AND at < ?", Date.now() - 36e5).toArray()) this.dropBook(b.id);
-    const used = this.one("SELECT COALESCE(SUM(size), 0) AS n FROM book WHERE state != 'delivered'").n;
-    if (used + size > ROOM) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
+    if (this.waiting() + size > ROOM) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
     const id = token().slice(0, 16);
     this.sql.exec("INSERT INTO book (id, name, size, state, at, shelf, series, number, label) VALUES (?, ?, ?, 'arriving', ?, ?, ?, ?, ?)",
       id, tidy(name, 200), size, Date.now(), shelf === "manga" ? "manga" : "books", tidy(series, 120), Number.isFinite(number) ? number : null, tidy(label, 20));

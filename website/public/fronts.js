@@ -55,7 +55,7 @@ function draw(series) {
   if (now && !list.some((c) => c.id === now)) list.unshift({ label: "Chosen", src: "covers/" + now, id: now });
   const tile = (label, src, on, pick) => {
     const b = make("button", { type: "button", onclick: pick }, src ? make("img", { src: "/api/" + src, alt: "", loading: "lazy" }) : make("i"), make("small", { textContent: label }));
-    b.setAttribute("aria-pressed", on);
+    b.setAttribute("aria-pressed", on); b.dataset.f = "front." + label;
     return b;
   };
   const first = list.find((c) => c.label !== "Chosen");
@@ -66,6 +66,7 @@ function draw(series) {
 
 export const fronts = {
   draw(series) { $("#fronts .problem").textContent = ""; draw(series); },
+  again: draw, // the same series, with whatever has arrived since
   start(s) {
     state = s;
     const file = $("#fronts input");

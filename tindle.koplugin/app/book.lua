@@ -7,9 +7,10 @@ local Store = require("tindle/store")
 local _ = require("gettext")
 local px = Page.px
 
-local Book = Page:extend{ item = nil, under = nil }
+local Book = Page:extend{ item = nil, series = nil }
 
-function Book:init() self.tall = px(720); Page.init(self) end
+-- `series` is given when it's one chapter of a manga.
+function Book:init() self.tall = px(836); Page.init(self) end
 
 local function when(t)
     local days = math.floor((os.time() - t) / 86400)
@@ -25,10 +26,11 @@ function Book:compose()
     self.app:fill({ item }, self)
     local x = M + cw + px(48)
     local room = W - M - x
-    local title = rec.title or item.name
+    local title = self.series and require("tindle/series").called(item) or rec.title or item.name
     local h = self:para(title, x, px(66), room, 52, { face = "display", height = px(200), line = 0.12 })
     local y = px(66) + h
-    if rec.author then self:text(rec.author, x, y + px(40), 34, { color = self.GREY, width = room }); y = y + px(54) end
+    local by = self.series and self.series.name or rec.author
+    if by then self:text(by, x, y + px(40), 34, { color = self.GREY, width = room }); y = y + px(54) end
     local read = rec.read or 0
     y = math.max(y + px(30), px(330))
     self:rect(x, y, room, px(10), self.MIST, 5)
@@ -37,26 +39,51 @@ function Book:compose()
     self:button(read > 0.97 and _("Read it again") or read > 0 and _("Carry on reading") or _("Start reading"), x, px(446), room, px(104), "read", nil, true, "i-book")
     local w = (W - 2 * M - px(24)) / 2
     self:button(read > 0.97 and _("Mark as not read") or _("Mark as finished"), M, px(586), w, px(92), "mark", nil, false, "i-check")
-    self:button(_("Remove"), M + w + px(24), px(586), w, px(92), "remove", nil, false, "i-close")
+    if self.series then self:button(_("Read up to here"), M + w + px(24), px(586), w, px(92), "upto", nil, false, "i-shelves")
+    else self:button(_("Tags"), M + w + px(24), px(586), w, px(92), "tags", nil, false, "i-tag") end
+    self:button(_("Remove from the Kindle"), M, px(700), W - 2 * M, px(92), "remove", nil, false, "i-close")
+end
+
+-- Write down that it's read, or isn't.
+local function mark(item, read, on)
+    local rec = {}
+    for k, v in pairs(item.rec) do rec[k] = v end
+    rec.read, rec.on = read, on
+    item.rec = rec
+    Store.put("b", item.id, rec)
+end
+-- Back to where it was taken from, with everything counted again.
+function Book:done()
+    local name = self.series and self.series.name
+    Library.forget()
+    self:shut()
+    if name then
+        for _i, s in ipairs(Library.scan().manga) do if s.name == name then return self.app:go("series", { series = s }) end end
+    end
+    self.app:go("shelves")
 end
 
 function Book:tapped(what)
     local item, app = self.item, self.app
     if what == "read" then self:shut(); app:openBook(item.file)
     elseif what == "mark" then
-        local rec = {}
-        for k, v in pairs(item.rec) do rec[k] = v end
-        rec.read, rec.on = (rec.read or 0) > 0.97 and 0 or 1, os.time()
-        Store.put("b", item.id, rec)
+        mark(item, (item.rec.read or 0) > 0.97 and 0 or 1, os.time())
         Store.save()
-        Library.forget()
+        self:done()
+    elseif what == "upto" then -- this one and everything before it
+        for _i, it in ipairs(self.series.items) do
+            if (it.rec.read or 0) <= 0.97 then mark(it, 1, it.rec.on and it.rec.on > 0 and it.rec.on or os.time()) end
+            if it.file == item.file then break end
+        end
+        Store.save()
+        self:done()
+    elseif what == "tags" then
         self:shut()
-        app:go("shelves")
+        UIManager:show(require("tindle/tagcard"):new{ app = app, thing = item, title = item.rec.title or item.name })
     elseif what == "remove" then
-        app:sure(_("Delete this from the Kindle?") .. "\n\n" .. (item.rec.title or item.name), _("Delete"), function()
-            self:shut()
+        app:sure(_("Delete this from the Kindle?") .. "\n\n" .. (self.series and self.series.name .. ", " .. require("tindle/series").called(item) or item.rec.title or item.name), _("Delete"), function()
             Library.remove(item)
-            app:go("shelves")
+            self:done()
         end)
     end
 end

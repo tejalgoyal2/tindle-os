@@ -61,32 +61,85 @@ function Link.call(method, url, key, body, sink, total)
     return tonumber(code), table.concat(out)
 end
 
--- Joins the network the Kindle already knows, quietly, and says whether that worked.
--- Wi-Fi you turned on yourself is left alone; only what was raised here is lowered again.
-function Link.up(done)
-    if NetworkMgr:isConnected() then return done(true) end
+-- Wi-Fi ----------------------------------------------------------------------------------
+-- The radio takes a few seconds to do as it's told, and until then it still says the old thing. So for
+-- that long, what was asked for is what counts. Without this the switch showed "on" after a sync had
+-- already turned it off, and the next tap turned it on again.
+local want, since, watching
+local function real() return Safe.call("wifi", function() return NetworkMgr:isWifiOn() end) == true end
+local function joined() return Safe.call("wifi", function() return NetworkMgr:isConnected() end) == true end
+local function changed() if Link.heard then Safe.call("wifi", Link.heard) end end
+
+-- Is it on, and is it still on its way there?
+function Link.wifi()
+    if want ~= nil then
+        local age = os.time() - since
+        if age < 0 or age > 25 or (want and joined()) or (not want and not real()) then want = nil end
+    end
+    if want ~= nil then return want, true end
+    return real(), false
+end
+-- Whoever shows the switch hears when it settles, so it never keeps saying something old.
+local function watch(tries)
+    watching = true
+    Safe.later(1, "wifi", function()
+        local _is, busy = Link.wifi()
+        if busy and tries < 26 then watch(tries + 1) return end
+        watching = false
+        NetworkMgr:queryNetworkState()
+        changed()
+    end)
+end
+local function expect(yes)
+    want, since = yes, os.time()
+    if not watching then watch(1) end
+    changed()
+end
+
+-- By hand. Not while a sync is using it: that turns it off again by itself.
+function Link.toggle()
+    if next(Link.held) then return false end
+    if Link.wifi() then
+        expect(false)
+        NetworkMgr:toggleWifiOff(nil, true)
+    else
+        expect(true)
+        NetworkMgr:toggleWifiOn(changed, false, true)
+    end
+    return true
+end
+
+-- Joins the network the Kindle already knows, quietly, and says whether that worked. Wi-Fi you turned
+-- on yourself is left alone; only what was raised here is lowered again, once nobody holds it any more.
+Link.held = {}
+function Link.up(done, who)
+    who = who or "sync"
+    if joined() and want ~= false then Link.held[who] = true return done(true) end
     if not (Device:hasWifiToggle() and Device:hasWifiRestore()) then return done(false) end
+    Link.held[who] = true
+    if not real() or want == false then Link.raised = true end
+    expect(true)
     NetworkMgr:restoreWifiAsync()
     local waited = 0
     local function look()
         waited = waited + 1
-        if NetworkMgr:isConnected() then
+        if not Link.held[who] then return end -- let go of in the meantime
+        if joined() then
             NetworkMgr:queryNetworkState()
-            Link.raised = true
-            Safe.later(1, "wifi", function() done(true) end) -- an address comes a moment before the names work
+            Safe.later(1, "wifi", function() if Link.held[who] then done(true) end end) -- an address comes a moment before the names work
         elseif waited > 40 then
-            Link.raised = true
-            Link.down()
+            Link.down(who)
             done(false)
         else Safe.later(1, "wifi", look) end
     end
     Safe.later(1, "wifi", look)
 end
-function Link.down()
-    if not Link.raised then return end
+function Link.down(who)
+    Link.held[who or "sync"] = nil
+    if not Link.raised or next(Link.held) then return end
     Link.raised = false
     NetworkMgr:turnOffWifi()
-    Safe.later(2, "wifi", function() NetworkMgr:queryNetworkState() end)
+    expect(false)
 end
 
 return Link

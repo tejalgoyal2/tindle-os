@@ -39,4 +39,24 @@ function Light.setWarmth(v) power():setWarmth(v * 10) end
 function Light.night() return G_reader_settings:isTrue("night_mode") end
 function Light.toggleNight() UIManager:broadcastEvent(Event:new("ToggleNightMode")) end
 
+-- Warmer in the evening, if you asked for that. It happens once at each end of the evening, so what
+-- you set by hand in between stays, and in the morning it goes back to how it was.
+function Light.evening()
+    if not Light.warms() then return end
+    local Store = require("tindle/store")
+    local s, kept, h = Store.settings.light or {}, Store.file:readSetting("evening"), tonumber(os.date("%H"))
+    local much = math.max(0, math.min(10, math.floor(tonumber(s.evening) or 0)))
+    local late = much > 0 and (h >= (tonumber(s.from) or 20) or h < (tonumber(s.till) or 7))
+    if late and not kept then
+        Store.keep("evening", { before = Light.warmth(), set = much })
+        Light.setWarmth(much)
+    elseif late and kept.set ~= much then
+        Store.keep("evening", { before = kept.before, set = much })
+        Light.setWarmth(much)
+    elseif not late and kept then
+        if Light.warmth() == kept.set then Light.setWarmth(kept.before or 0) end
+        Store.keep("evening", nil)
+    end
+end
+
 return Light

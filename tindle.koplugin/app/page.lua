@@ -1,6 +1,6 @@
 -- A full-screen page: draw it once in compose(), remember what can be tapped. Every page wears
--- the same two things: a black band on top and the row of places along the bottom, so there is
--- always a way to everywhere. Sizes are given for a 1264-wide screen and scaled to the real one.
+-- the same two things: a corner of the valley on top and the row of places along the bottom, so
+-- there is always a way to everywhere. Sizes are given for a 1264-wide screen and scaled to the real one.
 local Blitbuffer = require("ffi/blitbuffer")
 local Device = require("device")
 local Font = require("ui/font")
@@ -13,6 +13,7 @@ local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local on = require("tindle/on")
 local Art = require("tindle/art")
+local Features = require("tindle/features")
 local Safe = require("tindle/safe")
 local Scene = require("tindle/scene")
 local _ = require("gettext")
@@ -35,7 +36,13 @@ local px = Page.px
 function Page.face(name, size) return Font:getFace(FACES[name] or name, math.max(1, px(size) / unit)) end
 
 Page.NAV = px(118)
-local PLACES = { { "home", _("Today") }, { "shelves", _("Library") }, { "habits", _("Habits") }, { "words", _("Words") }, { "sudoku", _("Sudoku") }, { "more", _("More") } }
+-- "14:05" the way you like to read it.
+function Page.clock(t)
+    local h, m = t:match("^(%d+):(%d+)")
+    if not h or not G_reader_settings:isTrue("twelve_hour_clock") then return t end
+    h = tonumber(h)
+    return (h % 12 == 0 and 12 or h % 12) .. ":" .. m .. (h < 12 and " am" or " pm")
+end
 
 function Page:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
@@ -120,6 +127,13 @@ function Page:icon(name, x, y, size, tone, light)
     return Scene.stand(self.bb, name, x, y + size / 2, size, tone or 0x22, light or 255)
 end
 
+-- The way back: an arrow and the name of the page you came from, top left, above this page's own name.
+function Page:crumb(name)
+    self:icon("i-left", self.M + px(12), px(58), 34, self.SKY.a)
+    self:text(name, self.M + px(42), px(70), 36, { color = self.SKY })
+    self:hit(0, 0, px(440), px(100), "back")
+end
+
 -- Controls ---------------------------------------------------------------------------------
 
 -- Ten blocks and the number, with one less and one more at the ends. Every tap asks for a whole
@@ -176,6 +190,8 @@ function Page:land(h, name, seed, o)
     local dark = hour == "night" or hour == "dusk"
     local land = { W = self.W, M = self.M, H = h, year = seed, look = require("tindle/looks").now(), month = 1, weeks = o.weeks or 2, first = h - px(o.low or 132), pitch = px(o.pitch or 58), hour = hour, tall = o.tall or 0.62, melt = o.melt or 62,
         cold = now.month > 10 or now.month < 4, day = 0, moon = dark and Scene.moon(os.time()) or nil, moon_x = o.moon and math.floor(self.W * o.moon[1]), moon_y = o.moon and px(o.moon[2]), moon_r = o.moon and px(o.moon[3]) }
+    -- Where the land is pale, it begins below the page's name, which is as light as it is at night.
+    if h < px(300) and require("tindle/looks").get(land.look).pale then land.first, land.weeks = math.max(land.first, math.floor(h * 0.76)), 1 end
     land.crests = Scene.paint(self.bb, land, name)
     self.SKY = Scene.ink(hour, land.look)
     return land
@@ -186,25 +202,26 @@ function Page:plant(land, name, along, size, week, tone, flip)
     local x = land.W * along
     Scene.stand(self.bb, name, x, land.crests[week or #land.crests][math.floor(x)] + px(5), px(size), tone or 0x4A, 250, flip)
 end
-function Page:header(title, name, seed, h, right, o)
+function Page:header(title, name, seed, h, from, o)
     local land = self:land(h, name, seed, o)
-    local room = self.W - 2 * self.M
-    if right then
-        room = room - self:text(right, self.W - self.M, px(108), 36, { align = "right", color = self.SKY }) - px(90)
-        self:icon("i-left", self.W - self.M - self:text(right, 0, 0, 36, { measure = true }) - px(30), px(95), 36, self.SKY.a)
-        self:hit(self.W - px(380), 0, px(380), px(170), "back")
-    end
-    local size = 88
+    local room, size = self.W - 2 * self.M, from and 78 or 88
+    if from then self:crumb(from) end
     while size > 48 and self:text(title, 0, 0, size, { face = "display", measure = true }) > room do size = size - 6 end
-    self:text(title, self.M - px(3), px(124), size, { face = "display", color = self.SKY, width = room })
+    self:text(title, self.M - px(3), px(from and 156 or 124), size, { face = "display", color = self.SKY, width = room })
     return land
 end
+-- For a page that may live under More: where its way back goes, if it needs one.
+function Page:via() return Features.underMore(self.place) and _("More") or nil end
 
 -- The places along the bottom: a drawing and its name, with a soft patch under the one you're in.
 function Page:places()
-    local y, w = self.H - Page.NAV, self.W / #PLACES
-    for i, p in ipairs(PLACES) do
-        local here, x = p[1] == self.place, (i - 0.5) * w
+    local list, at = { { "home", _("Today") }, { "shelves", _("Library") } }, self.place
+    for _i, f in ipairs((Features.split())) do list[#list + 1] = f end
+    list[#list + 1] = { "more", _("More") }
+    if Features.underMore(at) then at = "more" end
+    local y, w = self.H - Page.NAV, self.W / #list
+    for i, p in ipairs(list) do
+        local here, x = p[1] == at, (i - 0.5) * w
         if here then self:rect(x - px(62), y + px(2), px(124), px(66), Blitbuffer.Color8(0xDD), 33) end
         self:icon("i-" .. p[1], x, y + px(35), 50, here and 0x11 or 0x66)
         self:text(p[2], x, y + px(98), 27, { align = "center", bold = here, color = not here and self.GREY })
@@ -296,13 +313,17 @@ function Page:onHold(_, ges)
     if h then self:safely(self.held, h.what, h.arg) end
     return true
 end
--- From the top edge down is the light and everything else, on every page.
+-- The same everywhere: from the top edge down is the light and everything else, from the bottom edge up
+-- is Today, and to the right is back. What's left over is for the page itself.
 function Page:onSwipe(_, ges)
-    if self.tall then if ges.direction == "south" then self:shut() end return true end
-    if ges.direction == "south" and ges.pos.y < self.H / 6 and self.place then self:safely(function() self.app:go("more") end)
-    elseif self.swiped then self:safely(self.swiped, ges.direction, ges) end
+    local way = ges.direction
+    if self.tall then if way == "south" then self:shut() end return true end
+    if way == "south" and ges.pos.y < self.H / 6 and self.place then if self.place ~= "more" or self.deep then self:safely(function() self.app:go("more") end) end
+    elseif way == "north" and ges.pos.y > self.H - Page.NAV - px(40) and self.place and (self.place ~= "home" or self.deep) then self:safely(function() self.app:go("home") end)
+    elseif self.swiped then self:safely(self.swiped, way, ges)
+    elseif way == "east" and (self.deep or self:via()) then self:safely(self.back) end
     return true
 end
-function Page:back() self.app:go("home") end
+function Page:back() self.app:go(Features.underMore(self.place) and "more" or "home") end
 
 return Page

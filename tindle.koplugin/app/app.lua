@@ -9,7 +9,9 @@ local util = require("util")
 local _ = require("gettext")
 
 local on = require("tindle/on")
+local Features = require("tindle/features")
 local Library = require("tindle/library")
+local Light = require("tindle/light")
 local Link = require("tindle/link")
 local Looks = require("tindle/looks")
 local Power = require("tindle/power")
@@ -17,18 +19,27 @@ local Prefs = require("tindle/prefs")
 local Safe = require("tindle/safe")
 local Store = require("tindle/store")
 local Sync = require("tindle/sync")
+local Timer = require("tindle/timer")
 
 -- KOReader rebuilds plugins whenever it moves between a book and the library, so what must
 -- outlive that sits here.
 local live = { page = nil, app = nil, saying = nil }
 
+-- The Wi-Fi switch and what's going on beside it.
+local function look() if live.page and live.page.place == "more" and live.page.refreshStatus then live.page:refreshStatus() end end
+
 local App = WidgetContainer:extend{ ui = nil, shell = nil }
 
 function App:init()
+    Link.heard = look
     require("tindle/guard").install()
     Store.open()
     Safe.call("KOReader's extras", require("tindle/lean").start)
     live.app = self
+    -- Once: the line at the bottom of a book becomes just the page.
+    if not Store.file:isTrue("own_footer") then Safe.call("the page number", Prefs.footer); Store.keep("own_footer", true) end
+    Timer.heard = function(worked) if live.app then live.app:rang(worked) end end
+    Safe.call("the focus timer", Timer.arm)
     Dispatcher:registerAction("tindle_home", { category = "none", event = "TindleHome", title = _("Tindle OS"), general = true })
     if not self.ui.document then self:wayBack() end
 end
@@ -39,6 +50,7 @@ function App:broken() return live.page and live.page.broken end
 
 -- One page at a time. The new one covers the old before it goes, so nothing shows between them.
 function App:go(name, args)
+    if Features.off(name) then name, args = "home", nil end
     args = args or {}
     args.app = self
     local before = live.page
@@ -50,12 +62,16 @@ end
 function App:showHome()
     live.away, on.opening = nil, nil
     Power.note("awake")
-    self:go("home")
+    local want, series = live.want, nil
+    live.want = nil
+    if want then for _i, s in ipairs(Library.scan().manga) do if s.name == want then series = s end end end
+    if series then self:go("series", { series = series }) else self:go("home") end
     -- Looking through KOReader's records can wait until the page is up.
     Safe.later(1.5, "after opening", function()
         if live.app ~= self or self.gone then return end
         if require("tindle/harvest").all() and live.page and live.page.place == "home" then live.page:refresh() end
         Safe.call("new settings", Prefs.apply, self)
+        Safe.call("evening light", Light.evening)
         self:prepareSleep()
         -- A look that was chosen but isn't here yet doesn't wait for tomorrow.
         if Looks.missing() and Sync.paired() and not live.looked then live.looked = true; self:update(false) else self:daily() end
@@ -80,11 +96,20 @@ end
 -- Everything this version started is put away, so another can take its place.
 function App:stop()
     self.gone = true
+    Timer.disarm()
     if live.page then UIManager:close(live.page); live.page = nil end
     Store.tidy()
     -- Fonts belong to a version's folder; let go of the ones nobody will ask for again.
     local faces = require("ui/font").faces
     for key in pairs(faces) do if type(key) == "string" and key:find("Tindle-", 1, true) then faces[key] = nil end end
+end
+
+-- The focus timer is over: the page itself shows it, and anywhere else a short note does.
+function App:rang(worked)
+    if live.page and live.page.place == "focus" then return live.page:changed() end
+    if live.page and live.page.place == "home" then live.page:refresh() end
+    local work, rest = Timer.plan()
+    UIManager:show(InfoMessage:new{ text = worked and work .. " " .. _("minutes done. Rest for") .. " " .. rest .. "." or _("The break is over."), timeout = 12 })
 end
 
 -- Covers a page wants and doesn't have; the page is drawn again once they're there.
@@ -95,7 +120,9 @@ function App:fill(items, panel)
 end
 
 -- Take a book off the shelf.
-function App:look(item) UIManager:show(require("tindle/book"):new{ app = self, item = item }) end
+function App:look(item, series) UIManager:show(require("tindle/book"):new{ app = self, item = item, series = series }) end
+-- Its tags may have changed what the page underneath shows.
+function App:tagged() if live.page and live.page.place == "shelves" then if live.page.sort then live.page:sort() end live.page:refresh() end end
 
 -- KOReader's file browser is still underneath, for moving and deleting files. It gets a button
 -- that leads back here, its house icon does too, and so does waking the Kindle up.
@@ -151,14 +178,14 @@ function App:sure(text, yes, fn)
 end
 
 -- Wi-Fi, by hand ----------------------------------------------------------------------------
-function App:wifiOn() return Safe.call("wifi", function() return require("ui/network/manager"):isWifiOn() end) == true end
-local function look() if live.page and live.page.place == "more" then live.page:refresh() end end
+-- Is it on, and is it still on its way there?
+function App:wifi() return Link.wifi() end
 function App:toggleWifi()
-    local Net = require("ui/network/manager")
-    if self:wifiOn() then Net:toggleWifiOff(look, true) else Net:toggleWifiOn(look, false, true) end
-    Safe.later(3, "wifi", look)
+    if not Link.toggle() then UIManager:show(InfoMessage:new{ text = _("Wi-Fi is being used right now. It goes off again by itself."), timeout = 3 }) end
 end
 function App:networks() require("ui/network/manager"):toggleWifiOn(look, true, true) end
+function App:onNetworkConnected() look() end
+function App:onNetworkDisconnected() look() end
 function App:busy() return live.saying end
 
 -- The website ------------------------------------------------------------------------------
@@ -199,24 +226,48 @@ function App:update(asked)
         say(_("Syncing"))
         require("tindle/harvest").all()
         Prefs.tell(self)
-        local started = Sync.run(function(now)
-            say(now == "update" and _("Getting the new version") or _("Getting") .. " " .. now:gsub("/", " " .. _("of") .. " "))
-        end, function(reply)
+        local got, news, look_new, build_new = {}, 0, nil, nil
+        local function finish(reply)
             Link.down()
             live.busy = false
             say(nil)
+            reply.got, reply.news, reply.look, reply.build = got, news, look_new, build_new
             live.app:updated(reply, asked)
-        end)
-        if not started then Link.down(); live.busy = false; say(nil) end
+        end
+        -- What arrives and what leaves is only known afterwards. So once it's done the website is told right
+        -- away, instead of showing how things were until tomorrow. Three rounds at most.
+        local function round(n)
+            return Sync.run(function(now)
+                say(now == "update" and _("Getting the new version") or _("Getting") .. " " .. now:gsub("/", " " .. _("of") .. " "))
+            end, function(reply)
+                if reply.error then
+                    if n > 1 then reply.error = nil end -- the part that matters went well
+                    return finish(reply)
+                end
+                for _i, b in ipairs(reply.got or {}) do got[#got + 1] = b end
+                news, look_new, build_new = news + (reply.news or 0), reply.look or look_new, reply.build or build_new
+                Safe.call("what came in", live.app.settle, live.app, reply)
+                if n < 3 and Sync.owes() then
+                    say(_("Telling the website"))
+                    if round(n + 1) then return end
+                end
+                finish(reply)
+            end, n > 1)
+        end
+        if not round(1) then Link.down(); live.busy = false; say(nil) end
     end)
 end
 
-function App:updated(reply, asked)
-    if reply.got and #reply.got > 0 then
+-- Put away what a sync brought: new books onto the shelf, unwanted ones off it, new choices made so.
+function App:settle(reply)
+    if #(reply.got or {}) > 0 then
         Library.forget()
-        Library.scan() -- so the website hears they've arrived
+        Library.scan()
     end
-    if (reply.news or 0) > 0 then Library.clear(); Safe.call("new settings", Prefs.apply, self) end
+    if (reply.news or 0) > 0 then Library.clear(); Prefs.apply(self); Light.evening() end
+end
+
+function App:updated(reply, asked)
     if reply.look then Looks.forget(); require("tindle/scene").forget() end
     if (reply.news or 0) > 0 or reply.look or #(reply.got or {}) > 0 then self:prepareSleep() end
     -- Only change over when nothing else is open; otherwise it waits for the next time you're here.
@@ -301,6 +352,8 @@ end
 function App:onResume()
     self.since = os.time()
     Power.note("awake")
+    Safe.call("the focus timer", Timer.arm) -- it may have rung while it slept
+    Safe.call("evening light", Light.evening)
     if not self.ui.document then
         if live.away or not live.page then self:showHome() return end
         if live.page.today and live.page.today ~= Store.today() then live.page:goToday() end
@@ -334,47 +387,64 @@ function App:onReaderReady()
     if not Store.file:isTrue("shown_way_home") then
         Store.keep("shown_way_home", true)
         Safe.later(1, "the hint", function()
-            UIManager:show(InfoMessage:new{ text = _("Tap the top or bottom edge of a page for the menu, and the way back to Tindle.") })
+            UIManager:show(InfoMessage:new{ text = _("Tap the bottom of a page for the reading bar and the way back to Tindle. Swipe down from the top for the light and how the text looks.") })
         end)
     end
     self:takeOver()
 end
 
--- KOReader's two in-book menus and its last-page question make way for Tindle's. If ours can't
--- open for any reason, theirs still does.
+-- The gestures of KOReader's that stay in a book: light and warmth along the edges, a corner to mark the
+-- page, and a diagonal swipe that cleans the screen. The others open things you'd never find on purpose.
+local STAY = { tap_top_right_corner = true, short_diagonal_swipe = true, one_finger_swipe_left_edge_down = true, one_finger_swipe_left_edge_up = true, one_finger_swipe_right_edge_down = true,
+    one_finger_swipe_right_edge_up = true, two_finger_swipe_south = true, two_finger_swipe_north = true }
+
+-- KOReader's two in-book menus, its status line and its last-page question make way for Tindle's. If
+-- ours can't open for any reason, theirs still does.
 function App:takeOver()
     local ui = self.ui
-    local menu, config, status = ui.menu, ui.config, ui.status
+    local menu, config, status, footer, gestures = ui.menu, ui.config, ui.status, ui.view and ui.view.footer, ui.gestures
     -- Keeping the last page ready for next time is a nicety; it must never stop a book from closing.
     local pages = package.loaded["document/doccache"]
     if pages and not pages.tindle_kept then
         pages.tindle_kept = pages.serialize
         pages.serialize = function(...) return Safe.call("page cache", pages.tindle_kept, ...) end
     end
-    local function open(theirs)
-        return function(this, ...)
-            local ok = Safe.call("book menu", function()
-                local panel = require("tindle/bookmenu"):new{ app = self, ui = ui }
-                UIManager:show(panel)
-                UIManager:forceRePaint()
-                if panel.broken then UIManager:close(panel) return false end
-                return true
-            end)
-            if ok then return true end
-            return theirs(this, ...)
-        end
+    local function bar(whole)
+        return Safe.call("reading bar", function()
+            local panel = require("tindle/bookmenu"):new{ app = self, ui = ui, whole = whole }
+            UIManager:show(panel)
+            UIManager:forceRePaint()
+            if panel.broken then UIManager:close(panel) return false end
+            return true
+        end)
+    end
+    local function open(theirs, whole)
+        return function(this, ...) return bar(whole) or theirs(this, ...) end
     end
     if menu and not menu.tindle_kept then
         menu.tindle_kept = menu.onShowMenu
-        local ours = open(menu.onShowMenu)
+        local ours, all = open(menu.onShowMenu, false), open(menu.onShowMenu, true)
         menu.onTapShowMenu = function(this) return ours(this) end
-        menu.onSwipeShowMenu = function(this, ges) if ges and ges.direction == "south" then return ours(this) end end
+        menu.onSwipeShowMenu = function(this, ges) if ges and ges.direction == "south" then return all(this) end end -- like everywhere else: down from the top is the light
     end
     if config and not config.tindle_kept then
         config.tindle_kept = config.onShowConfigMenu
-        local ours = open(config.onShowConfigMenu)
+        local ours = open(config.onShowConfigMenu, false)
         config.onTapShowConfigMenu = function(this) return ours(this) end
         config.onSwipeShowConfigMenu = function(this, ges) if ges and ges.direction == "north" then return ours(this) end end
+    end
+    -- Its status line catches taps before anything else at the bottom does.
+    if footer and not footer.tindle_kept then
+        footer.tindle_kept = footer.TapFooter or true
+        footer.TapFooter = function() return bar(false) end
+        footer.onHoldFooter = function() return bar(false) end
+    end
+    if gestures and gestures.gestureAction and not gestures.tindle_kept then
+        gestures.tindle_kept = gestures.gestureAction
+        gestures.gestureAction = function(this, action, ges)
+            if STAY[action] then return gestures.tindle_kept(this, action, ges) end
+            if ges and ges.ges == "tap" and tostring(action):find("corner", 1, true) then return bar(false) end
+        end
     end
     local ask = status and status.onEndOfBook
     if ask then
@@ -383,13 +453,7 @@ function App:takeOver()
             local done = Safe.call("the end", function()
                 local after = Library.after(ui.document.file)
                 self:sitting(true)
-                if after then
-                    if not mayOpen() then return true end
-                    UIManager:nextTick(Safe.wrap("next chapter", function()
-                        if not ui.document then return end
-                        self:prime(after.file)
-                        ui:switchDocument(after.file)
-                    end))
+                if after then self:switchTo(after)
                 else
                     local top = UIManager:getTopmostVisibleWidget()
                     if not (top and top.ending) then UIManager:show(require("tindle/theend"):new{ app = self, ui = ui, ending = true }) end
@@ -400,7 +464,27 @@ function App:takeOver()
         end
     end
 end
-function App:onPageUpdate() self.turns = (self.turns or 0) + 1 end
+-- From one chapter straight into another.
+function App:switchTo(item)
+    local ui = self.ui
+    if not mayOpen() then return end
+    UIManager:nextTick(Safe.wrap("another chapter", function()
+        if not ui.document then return end
+        if not util.fileExists(item.file) then on.opening = nil; Library.forget() return self:onTindleHome() end
+        self:prime(item.file)
+        ui:switchDocument(item.file)
+    end))
+end
+-- Out of a chapter, to the page of its series.
+function App:toSeries(item)
+    live.want = item and item.series
+    self:onTindleHome()
+end
+
+function App:onPageUpdate()
+    self.turns = (self.turns or 0) + 1
+    if self.turns % 10 == 0 then Safe.call("evening light", Light.evening) end -- reading into the evening
+end
 function App:sitting(finished)
     if not self.ui.document or not self.since then return end
     local seconds = os.time() - self.since
@@ -418,7 +502,13 @@ function App:currentBook()
     local percent = math.floor(read * 100 + 0.5) .. "%"
     if item.shelf == "manga" then
         local first = Library.firstOf(item.series)
-        return { file = file, id = first and first.id or item.id, cover = first or item, title = item.series, author = _("Chapter") .. " " .. (item.label or "1"), note = percent, read = read }
+        local after = read > 0.97 and Library.after(file)
+        while after and (after.rec.read or 0) > 0.97 do after = Library.after(after.file) end
+        if after then -- done with this one, so it offers the next
+            read = after.rec.read or 0
+            item, file, percent = after, after.file, read > 0 and math.floor(read * 100 + 0.5) .. "%" or _("Next")
+        end
+        return { file = file, id = first and first.id or item.id, cover = first or item, title = item.series, label = item.label, author = _("Chapter") .. " " .. (item.label or "1"), note = percent, read = read }
     end
     return { file = file, id = item.id, cover = item, title = rec.title or item.name, author = rec.author, note = percent, read = read }
 end

@@ -68,7 +68,7 @@ function Words.said(page, say, x, y, size, room)
 end
 
 function Words:compose()
-    self:header(_("Words"), "words", 113, px(262), nil, { moon = { 0.72, 62, 36 } })
+    self:header(_("Words"), "words", 113, px(262), self:via(), { moon = { 0.72, 62, 36 } })
     self:chips(self.M, px(276), self.W - 2 * self.M, { { _("Today"), "today" }, { _("Sounds"), "sounds" }, { _("All words"), "all" } }, self.tab, "tab")
     self[self.tab .. "Tab"](self, px(376), self.H - Page.NAV)
 end

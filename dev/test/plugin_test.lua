@@ -10,8 +10,8 @@ local on = { dir = "/ko/tested/app", n = 3, builds = dir .. "/tindle/builds" }
 package.loaded["tindle/on"] = on
 package.loaded["tindle/page"] = { NAV = 0, px = function(n) return n end, extend = function(_, t) return t end }
 package.loaded["ui/uimanager"] = { scheduleIn = function() end, getRefreshRate = function() return 6, 6 end, setRefreshRate = function() end }
-os.execute("mkdir -p " .. dir .. "/tindle/looks && cp -R /ko/looks/sea /ko/looks/rooftops /ko/looks/clouds /ko/looks/quilt " .. dir .. "/tindle/looks/")
-package.loaded["device"] = { getPowerDevice = function() return { getCapacity = function() return 80 end, isCharging = function() return false end } end }
+os.execute("mkdir -p " .. dir .. "/tindle/looks && cp -R /ko/looks/sea /ko/looks/rooftops /ko/looks/clouds /ko/looks/quilt /ko/looks/terraces /ko/looks/garden /ko/looks/shapes " .. dir .. "/tindle/looks/")
+package.loaded["device"] = { isKindle = function() return false end, getPowerDevice = function() return { getCapacity = function() return 80 end, isCharging = function() return false end } end }
 package.loaded["ui/renderimage"] = {}
 package.loaded["docsettings"] = {}
 package.loaded["ui/network/manager"] = {}
@@ -194,7 +194,7 @@ Store.put("s", "calendar", {})
 local Prefs = require("tindle/prefs")
 do
     local real, set = G_reader_settings, {}
-    G_reader_settings = { readSetting = function(_, k) return set[k] end, saveSetting = function(_, k, v) set[k] = v end, isFalse = function(_, k) return set[k] == false end, delSetting = function(_, k) set[k] = nil end, flush = function() end }
+    G_reader_settings = { readSetting = function(_, k) return set[k] end, saveSetting = function(_, k, v) set[k] = v end, isFalse = function(_, k) return set[k] == false end, isTrue = function(_, k) return set[k] == true end, delSetting = function(_, k) set[k] = nil end, flush = function() end }
     Store.settings.reading, Store.settings.sleep = nil, { show = "month", at = 500 }
     Prefs.tell()
     is(Store.settings.reading.size .. "|" .. Store.settings.reading.at, "22|1", "what it merely has is told with an old date")
@@ -382,6 +382,8 @@ local function run(steps, each) for i = 1, steps do local now = later; later = {
 package.loaded["device"].hasWifiToggle = function() return true end
 package.loaded["device"].hasWifiRestore = function() return true end
 Net.isConnected = function() return wifi end
+local radio -- what the Kindle says about the radio itself, which is always a little late
+Net.isWifiOn = function() if radio == nil then return wifi end return radio end
 Net.queryNetworkState = function() end
 Net.restoreWifiAsync = function() log[#log + 1] = "on" end
 Net.turnOffWifi = function() log[#log + 1] = "off"; wifi = false end
@@ -390,6 +392,71 @@ wifi = true; Link.up(function(ok) told = ok end); is(told, true, "already on"); 
 wifi, told = false, nil; Link.up(function(ok) told = ok end); is(told, nil, "waits for it")
 run(9, function(i) if i == 3 then wifi = true end end); is(told, true, "joins"); is(table.concat(log), "on", "without asking you"); Link.down(); is(table.concat(log), "onoff", "and off again after")
 run(5); log, told = {}, nil; Link.up(function(ok) told = ok end); is(run(60) < 45, true, "gives up in time"); is(told, false, "and says so"); is(table.concat(log), "onoff", "with Wi-Fi off")
+
+-- The switch says what was asked for, also while the Kindle is still busy doing it
+do
+    run(30); local heard = 0
+    Link.heard = function() heard = heard + 1 end
+    Net.toggleWifiOff = function() log[#log + 1] = "off" end
+    Net.toggleWifiOn = function() log[#log + 1] = "on" end
+    local function now() local yes, busy = Link.wifi() return (yes and "on" or "off") .. (busy and " soon" or "") end
+    wifi, radio, log = false, false, {}
+    is(now(), "off", "off")
+    Link.up(function() end); is(now(), "on soon", "a sync raises it"); is(Link.toggle(), false, "and the switch waits for the sync")
+    radio, wifi = true, true; run(3); is(now(), "on", "joined")
+    Net.turnOffWifi = function() log[#log + 1] = "off"; wifi = false end -- the radio itself still says on
+    heard = 0; Link.down(); is(now(), "off soon", "off after the sync, whatever the radio says"); is(heard > 0, true, "and the switch hears it")
+    log = {}; is(Link.toggle(), true, "one tap"); is(table.concat(log), "on", "turns it on, not off a second time"); is(now(), "on soon", "and says so")
+    wifi = true; run(3); is(now(), "on", "until it's true")
+    log = {}; Link.toggle(); is(table.concat(log), "off", "the next tap turns it off"); is(now(), "off soon", "at once")
+    local before = clock; clock = clock + 26; is(now(), "on", "a radio that won't is believed in the end"); clock = before
+    radio, wifi = false, false; run(30); is(now(), "off", "off")
+    Link.up(function() end, "live"); Link.up(function() end); wifi, radio = true, true; run(3); log = {}
+    Link.down(); is(#log, 0, "somebody else still needs it"); Link.down("live"); is(table.concat(log), "off", "the last one out turns it off")
+    radio = nil; run(30); Link.heard = nil
+end
+
+-- Names for groups of books
+do
+    local Tags = require("tindle/tags")
+    is(Tags.clean("  Sci|Fi:  now\n"), "Sci Fi now", "a name without signs"); is(#Tags.clean(("é"):rep(40)) <= 24, true, "short, and never half a letter")
+    is(Tags.clean(("é"):rep(40)), ("é"):rep(12), "whole letters only"); is(Tags.clean(" | "), "", "nothing is nothing")
+    Tags.flip("Study", "abc"); Tags.flip("Study", "=Blue Lock"); Tags.flip("art", "abc")
+    is(table.concat(Tags.all(), ","), "art,Study", "in order"); is(Tags.has("Study", "=Blue Lock"), true, "a series wears one"); is(Tags.key{ name = "Blue Lock", items = {} }, "=Blue Lock", "by its name")
+    Tags.flip("Study", "abc"); is(Tags.has("Study", "abc"), false, "and off again"); is(Tags.set("Study")["=Blue Lock"], true, "the other stays")
+    Store.settings["tag:art"] = { gone = true, ids = { "abc" } }; is(Tags.has("art", "abc"), false, "a tag removed on the website"); is(#Tags.all(), 1, "is gone")
+    Store.settings["tag:Study"], Store.settings["tag:art"], Store.settings["tag:odd"] = nil, nil, { ids = "nonsense" }
+    is(Tags.has("odd", "x"), false, "nonsense is no trouble"); Store.settings["tag:odd"] = nil
+end
+
+-- Which pages there are
+do
+    local Features = require("tindle/features")
+    local function where() local bar, more = Features.split(); local t = {}; for _i, f in ipairs(bar) do t[#t + 1] = f[1] end; t[#t + 1] = "|"; for _i, f in ipairs(more) do t[#t + 1] = f[1] end return table.concat(t, " ") end
+    is(where(), "habits words sudoku | focus", "unless you say")
+    Store.settings.features = { habits = "off", words = "bar", sudoku = "bar", focus = "bar", music = "bar", claude = "more" }
+    is(where(), "words sudoku focus | music claude", "three in the bar, the rest under More"); is(Features.off("habits"), true, "off is off")
+    Store.settings.features = { habits = "sideways", words = 3 }; is(where(), "habits words sudoku | focus", "nonsense means as usual"); is(Features.off("home"), false, "home is always there")
+    Store.settings.features = nil
+end
+
+-- The focus timer survives naps and restarts
+do
+    local Timer, rang, was = require("tindle/timer"), {}, clock
+    package.loaded["pluginshare"] = {}
+    Timer.heard = function(worked) rang[#rang + 1] = worked and "work" or "rest" end
+    at("2026-12-21", 10); Store.settings.focus = { work = 25, rest = 5 }
+    Timer.start("Buy bread"); local t, left = Timer.now(); is(t.what .. left, "Buy bread1500", "25 minutes")
+    is(package.loaded["pluginshare"].pause_auto_suspend, true, "it doesn't fall asleep meanwhile")
+    clock = clock + 600; Timer.arm(); is(select(2, Timer.now()), 900, "a restart loses nothing"); is(#rang, 0, "and nothing rings early")
+    clock = clock + 900; Timer.arm(); is(table.concat(rang), "work", "it rings"); is(Timer.now().kind, "rest", "then a break"); is(Timer.today(), 1, "and it counts")
+    clock = clock + 301; Timer.arm(); is(table.concat(rang, " "), "work rest", "the break ends"); is(Timer.now(), nil, "and it waits for you")
+    is(package.loaded["pluginshare"].pause_auto_suspend, false, "and may fall asleep again")
+    Timer.start(); clock = clock + 7200; Timer.arm(); is(Timer.now(), nil, "hours later there's no break to take"); is(Timer.today(), 2, "but it was done")
+    Timer.start(); clock = clock - 5000; is(select(2, Timer.now()), 1500, "a clock turned back can't make it longer"); Timer.stop(); is(Timer.today(), 2, "stopping doesn't count")
+    Store.settings.focus = { work = 0, rest = "x" }; local w, r = Timer.plan(); is(w .. "," .. r, "25,5", "nonsense means as usual")
+    Store.settings.focus, Timer.heard, clock = nil, nil, was
+end
 
 -- By itself, once a day
 package.loaded["ui/widget/container/widgetcontainer"] = { extend = function(_, t) t.__index = t; return t end }
@@ -592,6 +659,15 @@ do
     Store.settings.manga = { style = "spines", at = 2 }; page.bb = BB.new(1272, 1696, BB.TYPE_BB8); page:compose(); page.bb:free()
     local kinds = {}; for _, plank in ipairs(page.planks) do for _, thing in ipairs(plank.things) do kinds[#kinds + 1] = thing.kind end end
     is(table.concat(kinds, ","), "run,run,run", "chosen anew on the website, the shelf is laid out again")
+
+    -- From chapter to chapter, and which way they turn
+    local Series, seven = require("tindle/series"), by.Seven
+    is(Library.beside(seven.items[3].file, 1), seven.items[4], "the next"); is(Library.beside(seven.items[3].file, -1), seven.items[2], "the one before")
+    is(Library.beside(seven.items[1].file, -1), nil, "nothing before the first"); is(Library.after(seven.items[7].file), nil, "nor after the last"); is(Library.beside("/no/such.cbz", 1), nil, "nor next to nothing")
+    is(Series.backwards("Seven"), true, "right to left unless you say"); Store.settings.manga = { rtl = false, view = "covers" }; is(Series.backwards("Seven"), false, "all of them left to right")
+    is(Series.view(), "covers", "as covers"); Store.settings["way:Seven"] = { rtl = true }; is(Series.backwards("Seven"), true, "except this one"); Store.settings["way:Seven"] = {}; is(Series.backwards("Seven"), false, "or as usual again")
+    Store.settings["way:Seven"], Store.settings.manga = nil, { view = "upside down" }; is(Series.view(), "list", "nonsense is a list"); Store.settings.manga = nil
+    is(Series.called{ label = "12", name = "One - Chapter 12.cbz" }, "Chapter 12", "a chapter"); is(Series.called{ label = "3", name = "One Vol. 3.cbz" }, "Volume 3", "a volume"); is(Series.called{ name = "Extra.cbz" }, "Extra", "neither")
 
     -- The picture you gave the website is fetched once
     local Sync, asks = require("tindle/sync"), 0

@@ -101,3 +101,17 @@ export function understand(input, today, day = today) {
   const text = s.replace(/\s+/g, " ").replace(/\s+(on|at)$/i, "").trim();
   return { text, kind, day: kind === "habit" ? today : when ?? day, time, on, auto: kind === "habit" ? guessAuto(text) : undefined };
 }
+
+// Where each extra is on the Kindle. The bar has room for three: past that, the later ones are under More.
+const EXTRAS = { habits: "bar", words: "bar", sudoku: "bar", focus: "more", music: "off", claude: "off" };
+export function featuresOf(book) {
+  const rec = book.s.get("features") ?? {}, out = {};
+  let bar = 0;
+  for (const [id, otherwise] of Object.entries(EXTRAS)) {
+    const v = ["bar", "more", "off"].includes(rec[id]) ? rec[id] : otherwise;
+    out[id] = v === "bar" && ++bar > 3 ? "more" : v;
+  }
+  return out;
+}
+// A tag's name: 1 to 24 characters, no "|" or ":". Null when it won't do.
+export function tagName(text) { const n = text.trim().replace(/\s+/g, " "); return n && n.length <= 24 && !/[|:]/.test(n) ? n : null; }

@@ -11,6 +11,7 @@ local Page = require("tindle/page")
 local Scene = require("tindle/scene")
 local Store = require("tindle/store")
 local Sync = require("tindle/sync")
+local Tags = require("tindle/tags")
 local _ = require("gettext")
 local px = Page.px
 
@@ -27,12 +28,28 @@ local function looks(name)
     return { tone = tones[n(1) % #tones + 1], tall = n(3) % 40, trim = n(5) % 6, seed = n(7) + 1 }
 end
 
+-- The tag you last chose stays chosen until you choose another, or until it's gone.
+local wearing
+
 -- Lay everything out on planks once; drawing just follows the list.
 function Shelves:setup()
     self.manga_at = (Store.settings.manga or {}).at
     self.deep = self.group ~= nil
     self.lib = Library.scan()
+    self:sort()
+end
+function Shelves:sort()
     self.planks = {}
+    self.tags = self.group and {} or Tags.all()
+    self.rise = px(#self.tags > 0 and 300 or 322) -- three shelves fit, also with your tags above them
+    local chosen
+    for _i, t in ipairs(self.tags) do if t == wearing then chosen = Tags.set(t) end end
+    self.wearing = chosen and wearing or nil
+    local function wanted(b)
+        if not chosen or chosen[Tags.key(b)] then return true end
+        for _i, it in ipairs(b.items or {}) do if chosen[it.id] then return true end end
+        return false
+    end
     local W, M = self.W, self.M
     local plank, room
     local function begin(high, label) plank = { high = high, label = label, things = {} }; room = W - 2 * M; self.planks[#self.planks + 1] = plank end
@@ -45,18 +62,18 @@ function Shelves:setup()
     end
     local function spine(b)
         local size = require("libs/libkoreader-lfs").attributes(b.file, "size") or 0
-        put({ kind = "spine", item = b, name = short(b.rec.title or b.name), w = px(60 + math.min(36, size / 90000) + math.max(0, math.min(14, #short(b.rec.title or b.name) - 20))) }, px(322), nil)
+        put({ kind = "spine", item = b, name = short(b.rec.title or b.name), w = px(60 + math.min(36, size / 90000) + math.max(0, math.min(14, #short(b.rec.title or b.name) - 20))) }, self.rise, nil)
     end
     local style = Library.mangaStyle()
     local function box(s)
         if s.items[1].shelf ~= "manga" or style == "box" then
-            put({ kind = "box", set = s, name = s.name, w = px(118 + math.min(60, #s.items / 2)), gap = px(12) }, px(322), nil)
+            put({ kind = "box", set = s, name = s.name, w = px(118 + math.min(60, #s.items / 2)), gap = px(12) }, self.rise, nil)
         elseif style == "cover" then
             local behind = math.min(3, #s.items - 1)
-            put({ kind = "stack", set = s, name = s.name, behind = behind, w = px(195 + behind * 8), gap = px(22) }, px(322), nil)
+            put({ kind = "stack", set = s, name = s.name, behind = behind, w = px(195 + behind * 8), gap = px(22) }, self.rise, nil)
         else
             local n = math.min(7, #s.items)
-            put({ kind = "run", set = s, name = s.name, n = n, w = px(70 + (n - 1) * 36 + (#s.items > n and 66 or 0)), gap = px(22) }, px(322), nil)
+            put({ kind = "run", set = s, name = s.name, n = n, w = px(70 + (n - 1) * 36 + (#s.items > n and 66 or 0)), gap = px(22) }, self.rise, nil)
         end
     end
     local function open(label) plank = nil; self.next_label = label end
@@ -76,7 +93,8 @@ function Shelves:setup()
     for _i, s in ipairs{ "books", "articles" } do
         for _j, b in ipairs(self.lib[s]) do
             local read = b.rec and b.rec.read or 0
-            if b.items then new[#new + 1] = b
+            if not wanted(b) then -- not this time
+            elseif b.items then new[#new + 1] = b
             elseif s == "articles" then -- they get a pile of their own
             elseif read > 0.97 then done[#done + 1] = b
             elseif read > 0 then now[#now + 1] = b
@@ -85,22 +103,25 @@ function Shelves:setup()
     end
     for _i, s in ipairs(self.lib.manga) do
         local item = Library.continue(s)
-        if s.at > 0 and s.done < #s.items and (item.rec.read or 0) > 0 or (s.done > 0 and s.done < #s.items) then now[#now + 1] = { set = s, item = s.items[1], at = s.at } end
-        manga[#manga + 1] = s
+        if not wanted(s) then -- not this time
+        elseif s.at > 0 and s.done < #s.items and (item.rec.read or 0) > 0 or (s.done > 0 and s.done < #s.items) then now[#now + 1] = { set = s, item = s.items[1], at = s.at } end
+        if wanted(s) then manga[#manga + 1] = s end
     end
     table.sort(now, function(a, b) return (a.at or 0) > (b.at or 0) end)
     -- The books in your hands: at most four face out, the rest go back in the row.
     for i, b in ipairs(now) do
-        if i <= 4 then put({ kind = "front", item = b.item or b, set = b.set, name = b.set and b.set.name or short(b.rec.title or b.name), w = px(236), gap = px(66) }, px(354), _("Reading now"))
+        if i <= 4 then put({ kind = "front", item = b.item or b, set = b.set, name = b.set and b.set.name or short(b.rec.title or b.name), w = px(236), gap = px(66) }, self.rise + px(#self.tags > 0 and 22 or 32), _("Reading now"))
         elseif not b.set then table.insert(new, 1, b) end
     end
     if self.planks[1] then self.planks[1].label = _("Reading now") end
     each(new, #now > 0 and _("To read") or _("Books"))
     each(manga, _("Manga"))
-    if #self.lib.articles > 0 then
+    local papers = {}
+    for _i, b in ipairs(self.lib.articles) do if not b.items and wanted(b) then papers[#papers + 1] = b end end
+    if #papers > 0 then
         open()
         local at = #self.planks + 1
-        for _i, b in ipairs(self.lib.articles) do put({ kind = "paper", item = b, name = short(b.rec.title or b.name), w = px(190), gap = px(14) }, px(322)) end
+        for _i, b in ipairs(papers) do put({ kind = "paper", item = b, name = short(b.rec.title or b.name), w = px(190), gap = px(14) }, self.rise) end
         self.planks[at].label = _("Articles")
     end
     each(done, _("Finished"))
@@ -248,16 +269,24 @@ end
 
 function Shelves:compose()
     if self.manga_at ~= (Store.settings.manga or {}).at then self:setup() end -- chosen anew on the website
+    local top = TOP + (self.group and px(44) or 0)
     local W, M = self.W, self.M
-    local land = self:header(self.group and self.group.name or _("Library"), "shelves", 71, TOP, self.group and _("Library") or nil, { low = 96, pitch = 44, tall = 0.42, melt = 44 })
+    local land = self:header(self.group and self.group.name or _("Library"), "shelves", 71, top, self.group and _("Library") or nil, { low = 96, pitch = 44, tall = 0.42, melt = 44 })
     if not self.group then self:plant(land, "cabin", 0.62, 56) end
     if #self.planks == 0 then
         self:icon("d-box", W / 2, px(560), 260, 0x55)
+        if self.wearing then
+            self:tagline(top + px(14))
+            self:text(_("Nothing has this tag any more."), W / 2, px(760), 42, { align = "center", color = self.GREY })
+            return
+        end
         self:para(Sync.paired() and _("An empty bookcase. Send files from your website, refresh, and they'll be standing here.") or _("An empty bookcase. Connect your website from More, then send files from it."), M + px(80), px(740), W - 2 * M - px(160), 42, { align = "center", color = self.GREY })
         return
     end
     if self.from > #self.planks then self.from = 1 end
-    local y, bottom, last, missing = TOP + px(14), self.H - Page.NAV - px(6), #self.planks, {}
+    local under = top + px(14)
+    if #self.tags > 0 then under = under + self:tagline(under) end
+    local y, bottom, last, missing = under, self.H - Page.NAV - px(6), #self.planks, {}
     local doodles = { "d-plant", "d-cat", "d-lamp", "d-globe", "d-mug", "d-clock" }
     for i = self.from, #self.planks do
         local p = self.planks[i]
@@ -278,9 +307,9 @@ function Shelves:compose()
             end
         end
         -- What's left of the shelf belongs to whoever lives here.
-        local room, x, n = (p.room or 0), W - M, i
-        while room > px(150) and #p.things > 0 and n < i + 2 do
-            local d, size = doodles[(n * 5 + 1) % #doodles + 1], math.min(px(150), p.high - px(60))
+        local room, x, n = (p.room or 0), W - M, 0
+        while room > px(150) and #p.things > 0 and n < 2 do
+            local d, size = doodles[((i * 2 + n) * 5 + 1) % #doodles + 1], math.min(px(150), p.high - px(60))
             local dw = Scene.stand(self.bb, d, x - px(76), floor + px(3), size, 0x44, 255)
             x, room, n = x - dw - px(60), room - dw - px(120), n + 1
         end
@@ -289,7 +318,7 @@ function Shelves:compose()
         Scene.stroke(self.bb, { { -5, floor + px(2) }, { W * 0.35, floor + px(1) }, { W * 0.7, floor + px(3) }, { W + 5, floor + px(1) } }, px(4), 0x33, i, px(1.2))
         Scene.stroke(self.bb, { { -5, floor + PLANK }, { W * 0.5, floor + PLANK + px(1) }, { W + 5, floor + PLANK - px(1) } }, px(4), 0x33, i + 9, px(1.2))
         Scene.stroke(self.bb, { { W * (0.15 + i % 3 * 0.2), floor + PLANK * 0.55 }, { W * (0.32 + i % 3 * 0.2), floor + PLANK * 0.5 } }, px(2), 0xAA, i + 3, px(1))
-        y = y + need + px(14)
+        y = y + need + px(#self.tags > 0 and 6 or 14)
         last = i
     end
     if last < #self.planks or self.from > 1 then
@@ -299,6 +328,28 @@ function Shelves:compose()
         self.forth, self.pages = more and last + 1 or nil, self.pages or {}
     else self.forth = nil end
     self.app:fill(missing)
+end
+
+-- Your tags in one line, the chosen one filled. What doesn't fit is a step to the right.
+function Shelves:tagline(y)
+    local list, x, edge = { { _("All"), "" } }, self.M, self.W - self.M - px(90)
+    for i = (self.tagfrom or 0) + 1, #self.tags do list[#list + 1] = { self.tags[i], self.tags[i] } end
+    local fits = 0
+    for i, t in ipairs(list) do
+        local w = self:text(t[1], 0, 0, 34, { measure = true }) + px(48)
+        if x + w > edge and i > 2 then break end
+        fits = i
+        local here = t[2] == (self.wearing or "")
+        self:rect(x, y, w, px(70), here and self.SLATE or self.MIST, 35)
+        self:text(t[1], x + px(24), y + px(47), 34, { color = here and self.WHITE, width = edge - x })
+        self:hit(x, y - px(6), w, px(82), "tag", t[2])
+        x = x + w + px(14)
+    end
+    if fits < #list or (self.tagfrom or 0) > 0 then
+        self:icon(fits < #list and "i-right" or "i-left", self.W - self.M - px(24), y + px(35), 44, 0x44)
+        self:hit(self.W - self.M - px(80), y - px(6), px(128), px(82), "tags", fits < #list and (self.tagfrom or 0) + fits - 1 or 0)
+    end
+    return px(88)
 end
 
 function Shelves:back() self.app:go("shelves") end
@@ -314,13 +365,19 @@ function Shelves:tapped(what, t)
         if t > self.from then self.before = { self.from, self.before } else self.before = nil end
         self.from = t
         self:refresh()
+    elseif what == "tag" then
+        wearing = t ~= "" and t ~= wearing and t or nil
+        self.from, self.before = 1, nil
+        self:sort()
+        self:refresh()
+    elseif what == "tags" then self.tagfrom = t; self:refresh()
     elseif t.set and self.lib.manga then
         for _i, s in ipairs(self.lib.manga) do if s == t.set then
             if #s.items == 1 then self.app:look(s.items[1]) else self.app:go("series", { series = s }) end
             return
         end end
         self.app:go("shelves", { group = t.set })
-    else self.app:look(t.item, self) end
+    else self.app:look(t.item) end
 end
 
 return Shelves

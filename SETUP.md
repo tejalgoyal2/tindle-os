@@ -58,6 +58,15 @@ Updates never change `main.lua`, the small starter file. A change there has to b
 - Tindle OS switches off the KOReader extras it doesn't need. The switch is under **More**, then **System**, and counts from KOReader's next start.
 - In KUAL, open **KOReader** and choose **Start KOReader (no framework)**. Amazon's own screens are stopped while Tindle OS runs, which frees memory, and come back when you leave. Check once that Wi-Fi, sleep and the power button still work for you. If they don't, use **Start KOReader** as before.
 
+## Your calendar
+
+A calendar link opens the whole calendar for anyone who has it, so treat it like a password. For iCloud, make a separate calendar for what you want on the Kindle, then on an iPhone: **Calendar**, **Calendars**, the **i** next to it, turn on **Public Calendar**, **Share Link**, **Copy**. Paste it on your website under **Settings**, **Your calendar**. The server keeps it, reads the calendar for you, and never shows the link again. To take access away, turn **Public Calendar** off.
+
+## Music and Claude usage (optional)
+
+- **Music** needs Spotify Premium and an app of your own at developer.spotify.com. Its redirect address is `https://<your site>/api/music/back`. The website shows the steps under **What's on it**.
+- **Claude usage** comes from `extras/claude-usage.mjs` on a Mac. The website gives you a code and the command. It sends numbers and model names, never text, file or project names. `node extras/claude-usage.mjs remove` takes it off again.
+
 ## Privacy
 
 - Everything behind `/api/` needs your password or your Kindle's key.

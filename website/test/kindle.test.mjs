@@ -34,7 +34,7 @@ for (const look of looks) {
   k.look(look.id); step(500);
   for (const hour of [2, 6, 12, 18]) {
     const now = new Date(); clock.offset = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 5) - now;
-    for (const page of ["home", "shelves", "habits", "words", "sudoku", "more"]) { k.go(page); step(400); fine(`${page}, ${look.id}, ${hour}:00`); }
+    for (const page of ["home", "shelves", "habits", "words", "sudoku", "focus", "music", "claude", "more"]) { k.go(page); step(400); fine(`${page}, ${look.id}, ${hour}:00`); }
     k.sleep(); step(200); fine(`asleep, ${look.id}`); k.wake(); step(200);
   }
   const tones = new Set(k.screen.d); assert.ok(tones.size > 4 || look.id === "quilt", look.id + " has more than black and white");

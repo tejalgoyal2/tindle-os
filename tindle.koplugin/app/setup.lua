@@ -3,6 +3,8 @@ local Device = require("device")
 local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 local Facts = require("tindle/facts")
+local Features = require("tindle/features")
+local Job = require("tindle/job")
 local Lean = require("tindle/lean")
 local Looks = require("tindle/looks")
 local Page = require("tindle/page")
@@ -16,10 +18,14 @@ local _ = require("gettext")
 local px = Page.px
 
 local Setup = Rows:extend{ what = "reading" }
-local TITLES = { reading = _("Reading"), calendar = _("Calendar"), sleep = _("Sleep"), system = _("System"), website = _("Your website"), power = _("Leave") }
+local TITLES = { reading = _("Reading"), calendar = _("Calendar"), screen = _("Screen and sleep"), features = _("What's on it"), wireless = _("Wi-Fi and Bluetooth"),
+    system = _("System"), website = _("Your website"), power = _("Restart or leave") }
 local pages = {}
 
-function Setup:setup() self.title = TITLES[self.what]; if self.what == "system" then self:measure() end end
+function Setup:setup()
+    self.title = TITLES[self.what]
+    if self.what == "system" then self:measure() elseif self.what == "wireless" then self:bluetooth() end
+end
 function Setup:rows() return pages[self.what](self) end
 
 local function flip(kind, name) return function(p) Prefs.set(kind, name, not Prefs.get(kind, name), p.app); p:refresh() end end
@@ -28,7 +34,7 @@ function pages.calendar(self)
     local trees = (Store.settings.calendar or {}).trees == true
     local rows = {
         { icon = "i-calendar", text = _("How it looks"), pick = Looks.list(), now = Looks.now(), set = function(v) Prefs.share("calendar", "look", v) end },
-        { icon = "i-globe", text = _("More looks"), note = _("On your website, under My Kindle. Pick one there, then Sync.") },
+        { icon = "i-globe", text = _("More looks"), note = _("On your website, on the Kindle page. Pick one there, then Sync.") },
     }
     if Looks.get().grows and not Looks.get().paper then rows[#rows + 1] = { icon = "i-habits", text = _("Trees on the calendar"), note = _("What you finish grows next to the day. Off keeps it clean."), on = trees, go = function(p) Prefs.share("calendar", "trees", not trees); p:refresh() end } end
     rows[#rows + 1] = { icon = "i-home", text = _("See it"), go = function() self.app:go("home") end }
@@ -41,22 +47,87 @@ function pages.reading(self)
     local function now(name) return Prefs.get("reading", name) end
     return {
         { icon = "i-size", text = _("Text size for new books"), pick = { { _("Small"), 20 }, { _("Medium"), 22 }, { _("Large"), 27 }, { _("Huge"), 33 } }, now = now("size"), set = save("size") },
+        { icon = "i-pencil", text = _("Darker text"), pick = { { _("Off"), 0 }, { _("A little"), 1 }, { _("More"), 2 }, { _("Most"), 3 } }, now = now("dark"), set = save("dark") },
         { icon = "i-list", text = _("Room between lines"), pick = { { _("Tight"), 90 }, { _("Normal"), 100 }, { _("Airy"), 120 } }, now = now("lines"), set = save("lines") },
         { icon = "i-book", text = _("Margins"), pick = { { _("Narrow"), 10 }, { _("Normal"), 20 }, { _("Wide"), 50 }, { _("Very wide"), 70 } }, now = now("margins"), set = save("margins") },
-        { icon = "i-minus", text = _("Page number and time at the bottom"), on = now("footer"), go = flip("reading", "footer") },
-        { icon = "i-refresh", text = _("Clean the screen every"), pick = { { _("page"), 1 }, { _("6 pages"), 6 }, { _("12 pages"), 12 }, { _("30 pages"), 30 } }, now = now("clean"), set = save("clean") },
+        { icon = "i-right", text = _("Tap to go forward in books"), pick = { { _("Right side"), "normal" }, { _("Left side"), "swapped" } }, now = now("sides"), set = save("sides") },
+        { icon = "i-shelves", text = _("Manga pages turn"), pick = { { _("Right to left"), true }, { _("Left to right"), false } }, now = (Store.settings.manga or {}).rtl ~= false, set = function(v) Prefs.share("manga", "rtl", v) end },
+        { icon = "i-minus", text = _("Page number at the bottom"), on = now("footer"), go = flip("reading", "footer") },
         { icon = "i-words", text = _("Keep the words I look up"), note = _("They wait on your website, under Notes."), on = now("words"), go = flip("reading", "words") },
     }
 end
 
-function pages.sleep(self)
-    local Sleep = require("tindle/sleep")
-    return {
-        { icon = "i-clock", text = _("Fall asleep after"), pick = { { _("5 min"), 300 }, { _("10 min"), 600 }, { _("15 min"), 900 }, { _("30 min"), 1800 }, { _("1 hour"), 3600 } }, now = Prefs.get("sleep", "after"), set = function(v) Prefs.set("sleep", "after", v, self.app) end },
-        { icon = "i-moon", text = _("Show Tindle while asleep"), on = Prefs.get("sleep", "own"), go = flip("sleep", "own") },
-        { icon = "d-star", text = _("Show"), pick = { { _("A bit of everything"), "mix" }, { _("My month"), "month" }, { _("Wallpapers"), "walls" }, { _("A line I marked"), "line" }, { _("My book"), "cover" } }, now = Sleep.wants().show or "mix",
-          set = function(v) Prefs.share("sleep", "show", v); Sleep.prepare(true) end },
+-- The screen while you use it, and while it sleeps.
+function pages.screen(self)
+    local Sleep, Light = require("tindle/sleep"), require("tindle/light")
+    local light, rows = Store.settings.light or {}, {}
+    local function add(r) rows[#rows + 1] = r end
+    if Light.warms() then
+        add{ icon = "i-warm", text = _("Warmer in the evening"), pick = { { _("Off"), 0 }, { "2", 2 }, { "4", 4 }, { "6", 6 }, { "8", 8 }, { "10", 10 } }, now = tonumber(light.evening) or 0, set = function(v) Prefs.share("light", "evening", v); Light.evening() end }
+        if (tonumber(light.evening) or 0) > 0 then
+            add{ icon = "i-clock", text = _("From"), pick = { { "18", 18 }, { "19", 19 }, { "20", 20 }, { "21", 21 }, { "22", 22 } }, now = light.from or 20, set = function(v) Prefs.share("light", "from", v); Light.evening() end }
+        end
+    end
+    add{ icon = "i-refresh", text = _("Clean the screen every"), pick = { { _("page"), 1 }, { _("6 pages"), 6 }, { _("12 pages"), 12 }, { _("30 pages"), 30 } }, now = Prefs.get("reading", "clean"), set = function(v) Prefs.set("reading", "clean", v, self.app) end }
+    add{ icon = "i-clock", text = _("24-hour clock"), on = Prefs.get("clock", "h24"), go = flip("clock", "h24") }
+    add{ icon = "i-moon", text = _("Fall asleep after"), pick = { { _("5 min"), 300 }, { _("10 min"), 600 }, { _("15 min"), 900 }, { _("30 min"), 1800 }, { _("1 hour"), 3600 } }, now = Prefs.get("sleep", "after"), set = function(v) Prefs.set("sleep", "after", v, self.app) end }
+    add{ icon = "i-home", text = _("Show Tindle while asleep"), on = Prefs.get("sleep", "own"), go = flip("sleep", "own") }
+    add{ icon = "d-star", text = _("While asleep, show"), pick = { { _("A bit of everything"), "mix" }, { _("My month"), "month" }, { _("Wallpapers"), "walls" }, { _("A line I marked"), "line" }, { _("My book"), "cover" } }, now = Sleep.wants().show or "mix",
+        set = function(v) Prefs.share("sleep", "show", v); Sleep.prepare(true) end }
+    return rows
+end
+
+-- Which pages there are. The same choice is on the website.
+function pages.features()
+    local rows = {}
+    local bar = (Features.split())
+    for i, f in ipairs(Features.LIST) do
+        local at, inbar = Features.where(f[1]), false
+        for _i, b in ipairs(bar) do if b == f then inbar = true end end
+        rows[i] = { icon = "i-" .. f[1], text = f[2], pick = { { _("Bottom bar"), "bar" }, { _("Under More"), "more" }, { _("Off"), "off" } }, now = at == "bar" and not inbar and "more" or at,
+            set = function(v, p)
+                if v == "bar" and #bar >= 3 and not inbar then
+                    UIManager:show(require("ui/widget/infomessage"):new{ text = _("Three fit in the bar. Take one out first."), timeout = 3 })
+                    return
+                end
+                Prefs.share("features", f[1], v)
+                p:refresh()
+            end }
+    end
+    return rows
+end
+
+-- Bluetooth belongs to the Kindle's own software. It's asked in another process, and when this Kindle
+-- doesn't answer there is simply no switch.
+local blue
+function Setup:bluetooth(set)
+    if not Device:isKindle() then return end
+    Job.run("bluetooth", function()
+        if set ~= nil then os.execute("lipc-set-prop com.lab126.btfd BTenable '" .. (set and "1:1" or "0:1") .. "' 2>/dev/null; sleep 2") end
+        local p = io.popen("lipc-get-prop com.lab126.btfd BTstate 2>/dev/null")
+        local text = p and p:read("*a") or ""
+        if p then p:close() end
+        return text:match("%d+")
+    end, function(text)
+        blue = text and tonumber(text)
+        if self.bb and self.what == "wireless" then self:refresh() end
+    end, 10)
+end
+
+function pages.wireless(self)
+    local app = self.app
+    local on, busy = app:wifi()
+    local rows = {
+        { icon = "i-wifi", text = _("Wi-Fi"), value = busy and (on and _("Joining") or _("Turning off")) or nil, note = _("Goes on by itself for a sync, and off again after."), on = on, go = function(p) p.app:toggleWifi() end },
+        { icon = "i-search", text = _("Choose a Wi-Fi network"), go = function() app:networks() end },
     }
+    if blue then
+        rows[3] = { icon = "i-bluetooth", text = _("Bluetooth"), note = _("For Amazon's audiobooks and page-turner remotes. Off saves battery."), on = blue > 0, go = function(p) local yes = blue == 0; blue = yes and 1 or 0; p:refresh(); p:bluetooth(yes) end }
+    else
+        rows[3] = { icon = "i-bluetooth", text = _("Bluetooth"), note = _("This Kindle doesn't let Tindle switch it. Use the Kindle's own settings.") }
+    end
+    rows[4] = { icon = "i-sound", text = _("Sound"), note = _("The Kindle has no speaker. Words are spoken on your website.") }
+    return rows
 end
 
 function pages.website(self)
@@ -67,7 +138,6 @@ function pages.website(self)
         rows[2] = { icon = "i-globe", text = _("Connected to"), value = Sync.settings().url:gsub("^https?://", "") }
     end
     rows[#rows + 1] = { icon = "i-plus", text = paired and _("Connect again") or _("Connect your website"), note = _("Get a code from the website's settings and type it here."), go = function() app:connect() end }
-    rows[#rows + 1] = { icon = "i-wifi", text = _("Choose a Wi-Fi network"), go = function() app:networks() end }
     rows[#rows + 1] = { icon = "i-book", text = _("How everything works"), note = _("There's a guide on your website, under Guide.") }
     return rows
 end
@@ -87,37 +157,21 @@ end
 
 -- System -----------------------------------------------------------------------------------
 
-local function read(file) local f = io.open(file, "r"); if not f then return end; local t = f:read("*a"); f:close(); return t end
 local function mb(kb) return kb >= 1048576 and string.format("%.1f GB", kb / 1048576) or math.floor(kb / 1024 + 0.5) .. " MB" end
 
 -- Adding up folders is slow, so that happens in another process and the numbers drop in later.
 local sizes
 function Setup:measure()
     if sizes and os.time() - sizes.at < 600 then return end
-    local ffiutil, Library, DataStorage = require("ffi/util"), require("tindle/library"), require("datastorage")
-    local out = require("tindle/art").dir("tmp") .. "sizes" -- never in KOReader's cache folder: it keeps a list of what's there
-    os.remove(out)
-    local pid = ffiutil.runInSubProcess(function()
+    local Library, DataStorage = require("tindle/library"), require("datastorage")
+    Job.run("sizes", function()
         local function du(dir) local p = io.popen("du -sk '" .. dir:gsub("'", "'\\''") .. "' 2>/dev/null"); local n = p and p:read("*n"); if p then p:close() end return n or 0 end
-        local f = io.open(out .. ".tmp", "w")
-        f:write(du(Library.home()), " ", du(DataStorage:getDataDir() .. "/tindle/ready"), " ", du(DataStorage:getDataDir() .. "/tindle"))
-        f:close()
-        os.rename(out .. ".tmp", out)
-    end)
-    if not pid then return end
-    local tries = 0
-    local function look()
-        tries = tries + 1
-        if not ffiutil.isSubProcessDone(pid) then
-            if tries < 60 then Safe.later(1, "sizes", look) else ffiutil.terminateSubProcess(pid) end
-            return
-        end
-        local a, b, c = (read(out) or ""):match("(%d+) (%d+) (%d+)")
-        os.remove(out)
-        if a then sizes = { at = os.time(), books = tonumber(a), ready = tonumber(b), tindle = tonumber(c) } end
+        return du(Library.home()) .. " " .. du(DataStorage:getDataDir() .. "/tindle/ready")
+    end, function(text)
+        local a, b = (text or ""):match("(%d+) (%d+)")
+        if a then sizes = { at = os.time(), books = tonumber(a), ready = tonumber(b) } end
         if a and self.bb then self:refresh() end
-    end
-    Safe.later(1, "sizes", look)
+    end)
 end
 
 local function long(days)
@@ -135,7 +189,7 @@ function pages.system(self)
     local total, free, own = Facts.memory()
     if total and free then
         add{ icon = "i-chip", text = _("Memory"), value = mb((total - free) / 1024) .. " " .. _("of") .. " " .. mb(total / 1024) .. " " .. _("in use"), bar = (total - free) / total }
-        if own then add{ text = _("Of that, Tindle and KOReader"), value = mb(own / 1024) } end
+        if own then add{ text = _("Of that, Tindle and KOReader"), value = mb(own / 1024), note = _("The rest is the Kindle's own software.") } end
     end
     local lean = Lean.on()
     add{ text = _("Keep KOReader light"), value = lean and Lean.count() .. " " .. _("extras off") or nil, note = _("From the next start"), on = lean,
@@ -143,10 +197,11 @@ function pages.system(self)
     local room, size = Facts.disk()
     if room then
         add{ icon = "i-disk", text = _("Storage"), value = mb(room / 1024) .. " " .. _("free of") .. " " .. mb(size / 1024), bar = 1 - room / size }
+        add{ text = _("Room for about"), value = math.floor(room / 1e7 / 10) * 10 .. " " .. _("more manga chapters") }
     end
     add{ text = _("Your books"), value = sizes and mb(sizes.books) or _("Adding up") }
-    add{ text = _("Pictures kept ready"), value = sizes and mb(sizes.ready) .. ", " .. _("tap to clear") or _("Adding up"), go = sizes and function(page)
-        self.app:sure(_("Clear the pictures Tindle keeps ready? They're drawn again when needed."), _("Clear"), function()
+    add{ text = _("Pages drawn ahead"), value = sizes and mb(sizes.ready) .. ", " .. _("tap to clear") or _("Adding up"), note = _("Backgrounds and covers made ready, so pages open at once."), go = sizes and function(page)
+        self.app:sure(_("Clear what Tindle has drawn ahead? It's drawn again when needed, a little slower the first time."), _("Clear"), function()
             local dir = require("tindle/art").dir("ready")
             for name in require("libs/libkoreader-lfs").dir(dir) do if name:sub(1, 1) ~= "." then os.remove(dir .. name) end end
             sizes = nil

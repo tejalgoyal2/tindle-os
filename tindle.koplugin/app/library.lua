@@ -203,13 +203,15 @@ function Library.continue(series)
     if (item.rec.read or 0) > 0.97 and series.items[i + 1] then return series.items[i + 1], i + 1 end
     return item, i
 end
-function Library.after(file)
+-- The chapter next to this one: 1 is the one after, -1 the one before. Gives the series too.
+function Library.beside(file, by)
     local item = Library.find(file)
     if not item or item.shelf ~= "manga" then return end
     for _, s in ipairs(Library.scan().manga) do
-        for i, it in ipairs(s.items) do if it.file == file then return s.items[i + 1] end end
+        for i, it in ipairs(s.items) do if it.file == file then return s.items[i + by], s end end
     end
 end
+function Library.after(file) return (Library.beside(file, 1)) end
 
 function Library.remove(item)
     os.remove(item.file)

@@ -277,7 +277,7 @@ end
 
 function Sudoku:lobby()
     local W, M, g, st = self.W, self.M, self.game, stats()
-    local land = self:header(_("Sudoku"), "sudoku", 127, px(262), nil, { moon = { 0.72, 62, 36 } })
+    local land = self:header(_("Sudoku"), "sudoku", 127, px(262), self:via(), { moon = { 0.72, 62, 36 } })
     for i, at in ipairs{ 0.6, 0.66, 0.93 } do self:plant(land, Scene.tree("todo", os.date("*t").month), at, 50 + i * 6, 1 + i % 2, 0x66, i == 2) end
     local y = px(286)
     if g and g.done then

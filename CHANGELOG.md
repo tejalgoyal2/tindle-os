@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0
+
+- Manga has a page of its own: chapters as a list, as covers or as numbers, how far you are in each, and which way the pages turn, for all manga or per series. Hold a chapter to mark it, or everything up to it, as read.
+- A new reading bar inside books, in place of KOReader's menus and status line: the page you're on, a way through the book, and a way out. Text and light are one tap further.
+- Focus timer, music (Spotify, playing somewhere else) and Claude usage. Every extra page can stand in the bottom bar, wait under More, or be off, from the Kindle or the website. What's off isn't loaded.
+- Tags for books and manga, on the Kindle and the website.
+- More is one screen with everything there is to set. New: warmer light in the evening, a 24-hour clock, darker text, which side goes forward, Bluetooth.
+- The way back is at the top left of every page. Swiping down from the top opens More.
+- Three new looks: Terraces, Garden and Shapes. Twelve wallpapers drawn by the website.
+- Send a web page of your own. It's printed once, with its scripts, and arrives as pages.
+- A calendar link is kept on the server and never shown again, not even to you.
+- One Sync is enough: the website now hears about arrivals and removals in the same one.
+- The Wi-Fi switch no longer says "on" after a sync has turned Wi-Fi off.
+- The tree on Today is drawn at once instead of growing in steps.
+- The cup, the clock and the globe in the library are redrawn.
+
 ## 0.8.0
 
 First release.

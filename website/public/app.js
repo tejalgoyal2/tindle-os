@@ -1,4 +1,4 @@
-import { Book, date, due, iso, shift, understand } from "./rules.js";
+import { Book, date, due, featuresOf, iso, shift, understand } from "./rules.js";
 import { library } from "./library.js";
 import { learn } from "./learn.js";
 import { mine } from "./mine.js";
@@ -15,7 +15,7 @@ const PAGES = ["kindle", "today", "library", "words", "notes"];
 export const state = { book: new Book(), about: { books: [], pictures: [] }, today: iso(new Date()), api, put, sync, draw };
 const { book } = state;
 const waiting = new Map(Object.entries(JSON.parse(localStorage.getItem("waiting") ?? "{}"))); // changes not on the server yet
-let rev = 0, picked = state.today, month = picked.slice(0, 7), offline = false, busy = null, again = false;
+let rev = 0, picked = state.today, month = picked.slice(0, 7), offline = false, busy = null, again = false, synced = 0, replacing = false;
 
 async function api(path, method = "GET", body) {
   const raw = body instanceof Blob;
@@ -35,7 +35,7 @@ function sync() {
     .then((r) => { for (const [k, c] of sent) if (waiting.get(k) === c) waiting.delete(k); took(r); offline = false; }, (e) => { offline = e.message !== "Sign in again."; })
     .finally(() => {
       localStorage.setItem("waiting", JSON.stringify(Object.fromEntries(waiting)));
-      busy = null; draw();
+      busy = null; synced = Date.now(); draw();
       if (again) { again = false; sync(); }
     }));
 }
@@ -46,8 +46,15 @@ function put(key, data) {
 
 export const ago = (ms) => { const m = Math.round((Date.now() - ms) / 6e4); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
 
+// Something sent or taken away that the Kindle hasn't answered for yet.
+const pending = () => state.about.books.some((b) => b.state === "waiting") || [...book.b.values()].some((b) => b.remove && !b.gone);
+
 function draw() {
-  const { kindle } = state.about;
+  // Lists are made afresh, so whoever is on the keyboard is put back where they were.
+  const held = document.activeElement?.dataset?.f;
+  const { kindle } = state.about, on = featuresOf(book);
+  $("nav a[href='#words']").hidden = on.words === "off";
+  $("#habits").hidden = on.habits === "off";
   $("#status").textContent = offline ? "Offline. Your changes are kept and will be sent." : !kindle ? "No Kindle connected yet" : kindle.seen ? `Synced ${ago(kindle.seen)}` : "Waiting for the first sync";
   const at = location.hash === "#mine" ? "#kindle" : location.hash, page = PAGES.find((p) => "#" + p === at) ?? "kindle";
   for (const m of document.querySelectorAll("main")) m.hidden = m.id !== page;
@@ -58,6 +65,7 @@ function draw() {
   if (page === "kindle") mine.draw(); else mine.forget();
   if (page === "notes") { drawHighlights(); drawWords(); }
   drawSettings();
+  if (held && !document.activeElement?.dataset?.f) document.querySelector(`[data-f="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
 }
 
 // A plain month, for picking a day. A dot means something is still to do there.
@@ -138,9 +146,23 @@ function drawSettings() {
   $("#cancel").hidden = !kindle;
   $("#code").classList.toggle("line", !!kindle);
   if (kindle?.seen) $("#shown").replaceChildren();
-  const f = $("#calendar input");
-  if (document.activeElement !== f) f.value = calendar?.url ?? "";
-  $("#calendar + .problem").textContent = calendar?.error ?? "";
+  drawCalendar(calendar);
+}
+
+// The link is a secret: it is typed in once and never shown again.
+function drawCalendar(c) {
+  const at = c?.checked, when = at ? `, checked ${ago(at < 1e12 ? at * 1000 : at)}` : "", many = Number.isFinite(c?.events) ? `, ${c.events} event${c.events === 1 ? "" : "s"}` : "";
+  $("#cal-state").textContent = c ? `Connected to ${c.host ?? "your calendar"}${when}${many}` : "";
+  $("#cal-have").hidden = !c;
+  $("#cal-replace").textContent = replacing ? "Keep the old one" : "Replace";
+  $("#calendar").hidden = !!c && !replacing;
+  $("#cal-problem").textContent = c?.error ?? $("#cal-problem").dataset.said ?? "";
+}
+async function sendCalendar(url) {
+  const problem = $("#cal-problem"), b = $("#calendar button");
+  delete problem.dataset.said; problem.textContent = ""; b.disabled = true;
+  try { took(await api("calendar", "POST", { url })); replacing = false; $("#calendar").reset(); } catch (e) { problem.dataset.said = e.message; }
+  b.disabled = false; draw();
 }
 
 const hear = () => understand($("#add input").value, state.today, picked < state.today ? state.today : picked);
@@ -158,11 +180,14 @@ $("#add").onsubmit = (e) => {
   put("t:" + id, { id, ...h });
 };
 $("#highlights input").oninput = drawHighlights;
-$("#settings-open").onclick = () => { drawSettings(); $("#settings").showModal(); };
+$("#settings-open").onclick = () => { replacing = false; delete $("#cal-problem").dataset.said; $("#calendar").reset(); drawSettings(); $("#settings").showModal(); };
 for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.closest("dialog").close();
 $("#code").onclick = () => showCode(state, $("#shown"));
 $("#cancel").onclick = async () => { took({ kindle: null, ...(await api("kindle", "DELETE")) }); draw(); };
-$("#calendar").onsubmit = async (e) => { e.preventDefault(); took(await api("calendar", "POST", { url: $("#calendar input").value.trim() })); draw(); };
+$("#settings").addEventListener("close", () => $("#calendar").reset());
+$("#cal-replace").onclick = () => { replacing = !replacing; $("#calendar").reset(); draw(); if (replacing) $("#calendar input").focus(); };
+$("#cal-remove").onclick = () => { if (confirm("Stop showing this calendar?")) sendCalendar(""); };
+$("#calendar").onsubmit = (e) => { e.preventDefault(); sendCalendar($("#calendar input").value.trim()); };
 $("#backup").onclick = async () => {
   const all = await api("sync", "POST", { since: 0 }), a = make("a", { href: URL.createObjectURL(new Blob([JSON.stringify(all.changes, null, 1)], { type: "application/json" })), download: `tindle-${state.today}.json` });
   a.click(); URL.revokeObjectURL(a.href);
@@ -191,7 +216,8 @@ const wake = () => {
   sync();
 };
 document.addEventListener("visibilitychange", wake);
-setInterval(wake, 6e4);
+// Once a minute, or every twenty seconds while something is on its way to or from the Kindle.
+setInterval(() => { if (Date.now() - synced >= (pending() ? 19000 : 59000)) wake(); }, 5000);
 matchMedia("(max-width: 40rem)").addEventListener("change", () => { if (!$("#app").hidden) draw(); });
 library.start(state); mine.start(state); learn.start(state);
 start();

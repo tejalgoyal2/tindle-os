@@ -70,10 +70,10 @@ local function inBooks(w)
         w.app:openBook(item.file)
         return true
     end
-    if w and w.pages and w.hits and #w.hits > 0 then -- its menu: mostly the zoom, sometimes home
+    if w and w.whole ~= nil and w.hits and #w.hits > 0 then -- its menu: the zoom, other chapters, both sizes, sometimes home
         for _ = 1, 30 do
             local h = w.hits[random(#w.hits)]
-            if h.what == "zoom" or h.what == "home" and random(6) == 1 or h.what == "goto" then
+            if h.what == "zoom" or h.what == "whole" or h.what == "chapter" or h.what == "way" or h.what == "home" and random(6) == 1 or h.what == "series" and random(6) == 1 or h.what == "goto" then
                 steps:write(n, " menu ", tostring(h.what), " ", tostring(h.arg), "\n"); steps:flush()
                 send("tap", math.floor(h.x + random() * h.w), math.floor(h.y + h.h / 2 + (w.lift or 0)))
                 return true
@@ -94,7 +94,7 @@ local function act()
     local on = package.loaded["tindle/on"]
     if on and on.problem and not seen[on.problem] then seen[on.problem] = true; out:write(n, " PROBLEM ", on.problem, "\n"); out:flush() end
     local w, r = top(), random(100)
-    local kind = w and (w.place and w.place .. (w.what and ":" .. w.what or w.tab and ":" .. w.tab or type(w.look) == "string" and ":" .. w.look or "") or w.pages and "book menu" or w.item and "book card" or main(w) and "KOReader" or "dialog") or "nothing"
+    local kind = w and (w.place and w.place .. (w.what and ":" .. w.what or w.tab and ":" .. w.tab or type(w.look) == "string" and ":" .. w.look or "") or w.whole ~= nil and "book menu" or w.thing and "tag card" or w.item and "book card" or main(w) and "KOReader" or "dialog") or "nothing"
     count[kind] = (count[kind] or 0) + 1
     trail[#trail + 1] = kind; if #trail > 9 then table.remove(trail, 1) end
     if BOOKS and random(20) > 1 and inBooks(w) then
@@ -115,7 +115,14 @@ local function act()
     elseif r <= 97 then cast(UIManager, Event:new("Suspend")); cast(UIManager, Event:new("Resume"))
     elseif r == 98 and random(2) == 1 then -- another look, as if it came with a sync
         local ok, Store = pcall(require, "tindle/store")
-        if ok and Store.file then Store.put("s", "calendar", { look = ({ "valley", "notebook", "sea", "rooftops", "clouds", "quilt", "gone" })[random(7)], trees = random(2) == 1 }); if w and w.place and w.refresh then w:refresh() end end
+        if ok and Store.file then Store.put("s", "calendar", { look = ({ "valley", "notebook", "sea", "rooftops", "clouds", "quilt", "terraces", "garden", "shapes", "gone" })[random(10)], trees = random(2) == 1 }); if w and w.place and w.refresh then w:refresh() end end
+    elseif r == 98 and random(3) == 1 then -- a timer that's over now
+        local Timer, Store = require("tindle/timer"), require("tindle/store")
+        local t = Timer.now()
+        if t then t.from = os.time() - t.long - random(0, 900); Store.file:saveSetting("timer", t); Timer.arm() else Timer.start(random(2) == 1 and "Water the cat" or nil) end
+    elseif r == 98 and random(2) == 1 then -- pages come and go
+        local at = { "bar", "more", "off" }
+        require("tindle/store").put("s", "features", { habits = at[random(3)], words = at[random(3)], sudoku = at[random(3)], focus = at[random(3)], music = at[random(3)], claude = at[random(3)] })
     elseif r == 98 then cast(UIManager, Event:new("FlushSettings"))
     elseif r == 99 then -- a dialog of KOReader's own on top: put it away
         if w and not w.hits and not main(w) then UIManager:close(w) end

@@ -2,7 +2,7 @@
 What Tindle knows. Each kind of record has a letter, the same one the website uses:
   t things (to-dos and habits)   m marks (this thing, done on that day)
   e events from your calendar    h highlights    w words    r what you read, by day
-  b books on this Kindle         s settings shared with the website
+  b books on this Kindle         s settings shared with the website    f time spent focused, by day
 Every change gets a timestamp and waits in `dirty` until the website has seen it.
 
 Years of records make big files, and this is a slow machine. So a change only adds a line to
@@ -28,7 +28,7 @@ function Store.shift(day, n)
     return Store.day(os.time{ year = y, month = m, day = d + n, hour = 12 })
 end
 
-local NAMES = { t = "things", m = "marks", e = "events", h = "highlights", w = "words", r = "reading", b = "books", s = "settings" }
+local NAMES = { t = "things", m = "marks", e = "events", h = "highlights", w = "words", r = "reading", b = "books", s = "settings", f = "focus" }
 
 function Store.open()
     if Store.file then return Store end
@@ -269,7 +269,7 @@ function Store.changes()
 end
 
 function Store.dirtyAll()
-    for _, letter in ipairs{ "t", "m", "h", "w", "r", "b", "s" } do
+    for _, letter in ipairs{ "t", "m", "h", "w", "r", "b", "s", "f" } do
         for id in pairs(Store.kinds[letter]) do Store.dirty[letter .. ":" .. id] = true end
     end
 end

@@ -35,6 +35,19 @@ function history(power = []) {
   return make("figure", {}, svg, make("figcaption", {}, make("span", { textContent: day(new Date(from.at)) }), make("span", { textContent: day(new Date(to.at)) })));
 }
 
+// Memory is the room to work in: what all of it is doing, and how little of that is us.
+function memory(v) {
+  const whole = has(v.ram) && has(v.ramfree) && v.ram >= v.ramfree;
+  const lines = [whole && `The whole Kindle is using ${mb(v.ram - v.ramfree)} of its ${mb(v.ram)}.`, has(v.memory) && `Tindle and KOReader are ${mb(v.memory)}${whole ? " of that. The rest is the Kindle's own software." : " of it."}`];
+  return lines.some(Boolean) && lines.filter(Boolean).join(" ");
+}
+// What still fits, going by what you've sent before.
+function fits(state, free) {
+  const each = (shelf, otherwise) => { const sizes = state.about.books.filter((b) => b.shelf === shelf && b.size > 0).map((b) => b.size); return sizes.length ? sizes.reduce((a, b) => a + b, 0) / sizes.length : otherwise * 1048576; };
+  const about = (n) => { const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1); return (Math.floor(n / step) * step).toLocaleString("en"); };
+  return `Room for about ${about(free / each("manga", 10))} more manga chapters, or ${about(free / each("books", 3))} books`;
+}
+
 function device(state) {
   const { kindle, device: d = {}, build, power } = state.about, at = $("#stats"), head = make("h2", { textContent: "Your Kindle" });
   if (!kindle) {
@@ -69,8 +82,8 @@ function device(state) {
     ]),
     ...rows("Inside", [
       ["Storage", space ? [meter((v.size - v.free) / v.size, "Storage used"), make("span", { textContent: `${gb(v.size - v.free)} of ${gb(v.size)} used` })] : has(v.free) && `${gb(v.free)} free`],
-      ["Memory in use", has(v.memory) && `${mb(v.memory)} by KOReader`],
-      ["Memory free", has(v.ramfree) && mb(v.ramfree) + (has(v.ram) ? ` of ${mb(v.ram)}` : "")],
+      ["Still fits", has(v.free) && fits(state, v.free)],
+      ["Memory", memory(v)],
       ["Temperature", has(v.temp) && `${v.temp} °C`],
       ["Running for", v.up >= 60 && (v.up >= 172800 ? many(Math.floor(v.up / 86400), "day") : time(v.up))],
       ["Extras off", has(v.lean) && (v.lean ? `${v.lean} of KOReader's extras are switched off` : "None switched off")],

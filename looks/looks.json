@@ -2,5 +2,8 @@
   { "id": "sea", "title": "Sea", "says": "A row of waves for every week, and a small boat on today." },
   { "id": "rooftops", "title": "Rooftops", "says": "A quiet street of roofs for every week. The cat knows which one is today." },
   { "id": "clouds", "title": "Clouds", "says": "Weeks of cloud with the mountains sticking out, and a balloon over today." },
+  { "id": "terraces", "title": "Terraces", "says": "A step of still water for every week, and somebody walking along the banks." },
+  { "id": "garden", "title": "Garden", "says": "Sand raked once for every week, around a few old stones." },
+  { "id": "shapes", "title": "Shapes", "says": "A sheet of cut paper for every week, and one round disc for today." },
   { "id": "quilt", "title": "Quilt", "says": "Every day that's behind you is one more patch sewn on." }
 ]

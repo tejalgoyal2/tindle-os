@@ -11,6 +11,8 @@
   "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/", "/my", "/api/*", "/release"] },
   // The Kindle app travels inside the Worker, so only a connected Kindle can fetch it.
   "rules": [{ "type": "Data", "globs": ["**/*.pack"], "fallthrough": true }],
+  // Cloudflare's browser, to print pages you send into PDFs.
+  "browser": { "binding": "BROWSER" },
   "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }],
   // Where the homepage looks for something to download.

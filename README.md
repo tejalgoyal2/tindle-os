@@ -11,13 +11,14 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 ## What it does
 
 - **Today:** the month as a valley, with your to-dos and habits.
-- **Library:** your books drawn as a bookcase. Manga stand as boxes, covers or numbered spines, and articles you send arrive as little books.
-- **In a book:** its own menu for jumping around, changing the text and setting the light.
+- **Library:** your books drawn as a bookcase, with tags. Manga stand as boxes, covers or numbered spines, and open as a list, covers or numbers.
+- **In a book:** a reading bar with the page you're on and a way through the book. Text and light are one tap further.
 - **Habits:** a year of small squares. Some habits, like reading, tick themselves.
 - **Words:** 126 everyday words with how to say them, and 23 sound lessons.
 - **Sudoku:** puzzles made on the Kindle, hints that explain themselves, and a puzzle for each day.
+- **Focus, Music, Claude:** a focus timer, buttons for Spotify playing somewhere else, and how much of your Claude plan is used. Any extra page can be moved or switched off.
 - **System:** a battery estimate, memory and storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
-- **Looks:** two on the Kindle and four more on the website, sleep screens that never show your to-dos, and a desk clock.
+- **Looks:** two on the Kindle and seven more on the website, sleep screens that never show your to-dos, and a desk clock.
 - **Updates over Wi-Fi:** if a new version can't start, the last one that worked comes back.
 
 ## What you need
@@ -49,6 +50,7 @@ Tindle OS works without a website. With one, you get your Kindle's settings and 
 | `website/lua.mjs`, `website/kindle.mjs` | The translator that turns the Kindle's Lua into JavaScript for the browser. |
 | `website/pack.mjs` | Packs the Kindle app into the Worker and gives it a version number. |
 | `looks/` | Extra calendar looks. One travels to the Kindle only when you choose it. |
+| `extras/` | A small program for a Mac that sends your Claude Code usage to your own site. |
 | `dev/` | Tools for running and testing without a Kindle. |
 
 Nothing here uses outside libraries. Wrangler, Cloudflare's command line tool, is its only development dependency.
@@ -64,7 +66,7 @@ node pack.mjs
 npm run check
 ```
 
-`npm test` also checks the server, on a local copy of the site. For that, first put a line `PASSWORD=` followed by 12 characters or more in `website/.dev.vars`, then run `npm run dev` in another terminal.
+`npm test` also checks the server, on a local copy of the site. For that, first put a line `PASSWORD=` followed by 12 characters or more in `website/.dev.vars`.
 
 Kindle app, in real KOReader inside Docker:
 

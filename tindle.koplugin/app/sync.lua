@@ -18,6 +18,8 @@ local Sync = { running = false }
 function Sync.settings() return Store.file:readSetting("website", {}) end
 function Sync.paired() local s = Sync.settings() return s.url and s.key end
 function Sync.last() return Store.file:readSetting("synced") or 0 end
+-- Something here the website hasn't heard of yet: a book that just arrived, or one that just left.
+function Sync.owes() return next(Store.dirty) ~= nil end
 
 local function fetch(url, key, file, size)
     local f = io.open(file .. ".part", "wb")
@@ -96,7 +98,7 @@ function Sync.fronts(site, reply)
 end
 
 -- Runs in the child process: swap changes, then fetch each waiting book, wallpaper, cover and update.
-local function work(site, body, covers, wanted, tell)
+local function work(site, body, covers, wanted, tell, again)
     local code, text = Link.call("POST", site.url .. "/api/kindle/sync", site.key, body)
     if code ~= 200 then return { error = code == 401 and "unpaired" or "offline", detail = tostring(code or text) } end
     local reply = json.decode(text)
@@ -130,7 +132,7 @@ local function work(site, body, covers, wanted, tell)
     if not ok or why then reply.trouble = tostring(ok and why or look) end
     local build = reply.build
     reply.build = nil
-    if build and build > on.n then
+    if build and build > on.n and not again then
         tell("update")
         local why_not
         reply.build, why_not = Sync.stage(site, build)
@@ -148,8 +150,8 @@ local function device()
     return facts
 end
 
--- `tell` hears how it's going, `done` how it went.
-function Sync.run(tell, done)
+-- `tell` hears how it's going, `done` how it went. `again` is the round right after another one.
+function Sync.run(tell, done, again)
     if Sync.running or not Sync.paired() then return false end
     Sync.running = true
     local site, sent = Sync.settings(), Store.changes()
@@ -159,7 +161,7 @@ function Sync.run(tell, done)
     os.remove(answer)
     os.remove(answer .. ".now")
     local pid = ffiutil.runInSubProcess(function()
-        local ok, result = pcall(work, site, body, covers, wanted, function(what) util.writeToFile(what, answer .. ".now") end)
+        local ok, result = pcall(work, site, body, covers, wanted, function(what) util.writeToFile(what, answer .. ".now") end, again)
         if not ok then result = { error = "offline", detail = tostring(result) } end
         util.writeToFile(json.encode(result), answer .. ".tmp")
         os.rename(answer .. ".tmp", answer)
@@ -188,6 +190,7 @@ function Sync.run(tell, done)
             on.problem = nil
             require("tindle/library").wasShared(reply.shared, reply.covered)
             Store.keep("synced", os.time())
+            if type(reply.claude) == "table" then Store.keep("claude", reply.claude) end
             reply.news = Store.accept(sent, reply)
         end
         done(reply)
@@ -200,7 +203,7 @@ end
 function Sync.pair(url, code)
     url = url:gsub("%s", ""):gsub("/+$", "")
     if not url:match("^https?://") then url = "https://" .. url end
-    local status, text = Link.call("POST", url .. "/api/pair", nil, json.encode({ code = code:upper():gsub("[^%w]", "") }), nil, 20)
+    local status, text = Link.call("POST", url .. "/api/pair", nil, json.encode({ ["for"] = "kindle", code = (code:upper():gsub("[^%w]", "")) }), nil, 20)
     if status ~= 200 then return false, status and "code" or "offline" end
     Store.file:saveSetting("website", { url = url, key = json.decode(text).key })
     Store.rev = 0

@@ -230,9 +230,30 @@ export function koreader(o) {
     "document/credocument": new Host({ engineInit: () => new Host({ getFontFaces: () => new Table(["Noto Serif", "Palatino", "Baskerville", "Noto Sans"]) }) }),
     // The parts of Tindle that talk to a website or hold up a real KOReader have nothing to do here.
     "tindle/on": new Host({ dir: "/tindle/app", n: 1, builds: "/tindle/builds", own: true, looks: (name) => (o.lookCode?.[name] ? first(o.lookCode[name](G, L)) : undefined) }), "tindle/guard": new Host({ install: nothing }), "tindle/harvest": new Host({ all: () => false }),
-    "tindle/link": new Host({ up: (then) => { UI.scheduleIn(UI, 0.7, () => then(true)); }, down: nothing }),
+    pluginshare: new Host({}),
+  });
+  // Wi-Fi here is only a switch that takes its time, like the real one.
+  let wifiBusy = false;
+  const link = new Host({
+    wifi: () => [wifi, wifiBusy], held: false, down: nothing, up: (then) => { UI.scheduleIn(UI, 0.7, () => then(true)); },
+    toggle: () => { if (wifiBusy) return false; wifi = !wifi; wifiBusy = true; UI.scheduleIn(UI, 1.2, () => { wifiBusy = false; link.heard?.(); }); return true; },
+  });
+  shims["tindle/link"] = link;
+  // What the website would say: the song that's on, and how much of Claude is used.
+  const song = { linked: true, playing: true, title: "Paper Boats", artist: "The Lighthouse Keepers", album: "Low Tide", at: 74, long: 213, device: "Phone", volume: 60 };
+  const live = (path, does) => {
+    if (o.live) { const got = o.live(path, does); if (got !== undefined) return got; }
+    if (path !== "music") return null;
+    if (does === "play" || does === "pause") song.playing = does === "play"; else if (does === "next" || does === "prev") Object.assign(song, { at: 0, title: song.title === "Paper Boats" ? "Slow Trains" : "Paper Boats" });
+    else if (does) song.volume = max(0, min(100, song.volume + (does === "louder" ? 10 : -10)));
+    return { ...song };
+  };
+  shims["tindle/live"] = new Host({
+    ready: () => true, online: () => true, rest: nothing,
+    ask: (_m, path, body, done) => { UI.scheduleIn(UI, 0.5, () => { const data = live(text(path), body && text(get(body, "do"))); if (data) done(toLua(data)); else done(undefined, "offline"); }); },
   });
   shims["tindle/sync"] = new Host({
+    owes: () => false,
     running: false, settings: () => T({ url: o.site ?? "your-own.website" }), paired: () => true, last: () => o.synced ?? 0, pair: () => true,
     run: (tell, done) => { const got = o.sync?.() ?? []; let at = 0.9; for (const [i] of got.entries()) UI.scheduleIn(UI, at += 0.7, () => tell(`${i + 1}/${got.length}`)); UI.scheduleIn(UI, at + 0.9, () => { o.synced = G.os.time(); safely(() => done(toLua({ got, news: 0 }))); }); return true; },
   });
@@ -269,7 +290,7 @@ export function koreader(o) {
       document: new Host({ file, configurable: look, getPageCount: () => (manga ? 3 : pages.length) }), doc_props: new Host({ display_title: about.title ? bytes(about.title) : undefined, authors: about.by && bytes(about.by) }), font: new Host({ font_face: face }),
       toc: new Host({ getTocTitleByPage: () => about.chapter && bytes(about.chapter), getNextChapter: () => pages.length, getPreviousChapter: () => 1 }), getCurrentPage: () => page,
       menu: new Host({ registerToMainMenu: nothing, onShowMenu: manager.menu.onShowMenu, onTapShowMenu: nothing }), config: new Host({ onShowConfigMenu: nothing }), status: new Host({ onEndOfBook: nothing }),
-      view: new Host({ inverse_reading_order: manga }), zooming: new Host({ zoom_mode: "page" }), dictionary: manager.dictionary,
+      view: new Host({ inverse_reading_order: manga && (() => { const it = first(get(G.require("tindle/library"), "find")(file)); return !it || !get(it, "series") || is(first(get(G.require("tindle/series"), "backwards")(get(it, "series")))); })() }), zooming: new Host({ zoom_mode: "page" }), dictionary: manager.dictionary,
       covers_fullscreen: true,
       paintTo: (_, bb) => {
         Bitmap.prototype.fill(bb, { a: 255 });
@@ -312,7 +333,7 @@ export function koreader(o) {
     if (asleep) return kind === "tap" ? wake() : undefined;
     const top = stack.findLast((w) => !(w instanceof Dialog)), pos = shims["ui/geometry"].new(null, T({ x: floor(x), y: floor(y), w: 0, h: 0 }));
     if (!top) return;
-    if (top === book) { if (kind === "tap") safely(() => book.tap(x, y)); else if (kind === "swipe" && (direction === "west" || direction === "east")) safely(() => turnBook(direction)); else if (kind === "swipe" && direction === "south" && y < H / 4) safely(() => book.menu.onTapShowMenu(book.menu)); else if (kind === "hold") UI.show(UI, new Dialog({ text: "Holding a word looks it up. Dragging over a line marks it.", buttons: [] })); return; }
+    if (top === book) { if (kind === "tap") safely(() => book.tap(x, y)); else if (kind === "swipe" && (direction === "west" || direction === "east")) safely(() => turnBook(direction)); else if (kind === "swipe" && direction === "south" && y < H / 4) safely(() => (book.menu.onSwipeShowMenu ?? book.menu.onTapShowMenu)(book.menu, T({ direction: "south" }))); else if (kind === "hold") UI.show(UI, new Dialog({ text: "Holding a word looks it up. Dragging over a line marks it.", buttons: [] })); return; }
     const ges = T({ ges: kind, pos }); if (direction) ges.put("direction", direction);
     if (top === manager) { manager.handleEvent(manager, new Host({ handler: "onGesture", args: new Table([ges]) })); return; }
     safely(() => fn(top, "handleEvent")(top, Event.new(Event, kind[0].toUpperCase() + kind.slice(1), undefined, ges)));

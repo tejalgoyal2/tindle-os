@@ -7,7 +7,27 @@ local function plain(key, otherwise)
     return { get = function() return G_reader_settings:readSetting(key) or otherwise end, set = function(v) G_reader_settings:saveSetting(key, v) end }
 end
 
+local Prefs = {}
+
+-- KOReader's own line at the bottom of a book can show ten things at once, and every tap on it changes
+-- it. Ours is the page and nothing else, and a tap there opens the reading bar (app.lua).
+function Prefs.footer()
+    local f = G_reader_settings:readSetting("footer")
+    f = type(f) == "table" and f or {}
+    for _, name in ipairs{ "battery", "book_author", "book_chapter", "book_time_to_read", "book_title", "bookmark_count", "chapter_progress", "chapter_time_to_read", "frontlight",
+        "frontlight_warmth", "mem_usage", "pages_left", "pages_left_book", "percentage", "time", "wifi_status", "custom_text", "additional_content", "page_turning_inverted", "dynamic_filler",
+        "chapter_progress_bar", "bottom_horizontal_separator", "skim_widget_on_hold", "auto_refresh_time", "toc_markers" } do f[name] = false end
+    f.page_progress, f.disable_progress_bar, f.all_at_once, f.lock_tap, f.reclaim_height, f.align = true, true, false, true, false, "center"
+    G_reader_settings:saveSetting("footer", f)
+end
+
 local FIELDS = {
+    clock = {
+        h24 = {
+            get = function() return not G_reader_settings:isTrue("twelve_hour_clock") end,
+            set = function(v) G_reader_settings:saveSetting("twelve_hour_clock", not v) end,
+        },
+    },
     reading = {
         size = plain("copt_font_size", 22),
         lines = plain("copt_line_spacing", 100),
@@ -17,9 +37,18 @@ local FIELDS = {
         },
         footer = {
             get = function() return (G_reader_settings:readSetting("reader_footer_mode") or 1) ~= 0 end,
-            set = function(v) G_reader_settings:saveSetting("reader_footer_mode", v and 1 or 0) end,
+            set = function(v) Prefs.footer(); G_reader_settings:saveSetting("reader_footer_mode", v and 1 or 0) end,
         },
         clean = { get = function() return (UIManager:getRefreshRate()) end, set = function(v) UIManager:setRefreshRate(v, v) end },
+        dark = {
+            low = 0, high = 3,
+            get = function() local w = tonumber(G_reader_settings:readSetting("copt_font_base_weight")) or 0; return w >= 1.5 and 3 or w >= 1 and 2 or w >= 0.5 and 1 or 0 end,
+            set = function(v) G_reader_settings:saveSetting("copt_font_base_weight", v / 2) end,
+        },
+        sides = {
+            get = function() return G_reader_settings:isTrue("inverse_reading_order") and "swapped" or "normal" end,
+            set = function(v) G_reader_settings:saveSetting("inverse_reading_order", v == "swapped") end,
+        },
         words = {
             get = function() return (G_reader_settings:readSetting("vocabulary_builder") or {}).enabled == true end,
             set = function(v)
@@ -45,7 +74,6 @@ local FIELDS = {
         },
     },
 }
-local Prefs = {}
 
 function Prefs.get(kind, name) return FIELDS[kind][name].get() end
 
@@ -79,7 +107,7 @@ function Prefs.apply(app)
             local did
             for name, f in pairs(fields) do
                 local want, have = Store.settings[kind][name], f.get()
-                if want ~= nil and want ~= have and type(want) == type(have) and (type(want) ~= "number" or want > 0 and want <= 86400) then f.set(want, app); did = true end
+                if want ~= nil and want ~= have and type(want) == type(have) and (type(want) ~= "number" or want >= (f.low or 1) and want <= (f.high or 86400)) then f.set(want, app); did = true end
             end
             if did then G_reader_settings:flush() end -- a dead battery mustn't undo it
             agreed(kind, at)

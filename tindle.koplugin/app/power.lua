@@ -38,4 +38,13 @@ function Power.now()
     return { full = full, charging = power:isCharging(), days = day and full / day, hours = hour and full / hour }
 end
 
+-- Staying awake, for as long as anyone needs it: the desk clock, the focus timer.
+local holders = {}
+function Power.awake(who, yes)
+    holders[who] = yes or nil
+    local any = next(holders) ~= nil
+    require("pluginshare").pause_auto_suspend = any -- KOReader's own timer for falling asleep
+    if Device:isKindle() then os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver " .. (any and 1 or 0)) end
+end
+
 return Power

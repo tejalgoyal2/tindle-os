@@ -25,11 +25,16 @@ const SKY = {
 const LAND = { winter: ["#9db4c6", "#35566f", "#234052"], spring: ["#a5c3ae", "#3f7a5c", "#2c5a45"], summer: ["#93bd94", "#2b6b4a", "#1f4f38"], autumn: ["#d3b08a", "#99532f", "#6b3820"] };
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), css = (c, a = 1) => `rgb(${c.map((v) => Math.round(v)).join(" ")} / ${a})`;
 
-Object.assign(LAND, { sea: ["#9fc3cf", "#1f5a75", "#17394a"], rooftops: ["#c3b0ab", "#96584a", "#4f3330"], clouds: ["#a9bdd6", "#8fa9c9", "#2d4763"], quilt: ["#c9b3bb", "#8a4f66", "#56314a"] });
+Object.assign(LAND, { sea: ["#9fc3cf", "#1f5a75", "#17394a"], rooftops: ["#c3b0ab", "#96584a", "#4f3330"], clouds: ["#a9bdd6", "#8fa9c9", "#2d4763"], quilt: ["#c9b3bb", "#8a4f66", "#56314a"],
+  terraces: ["#b3cbb0", "#4f7f58", "#2c4a34"], garden: ["#b9c9b0", "#a8a08c", "#55544a"], shapes: ["#dcc3ae", "#b0644c", "#4d4252"] });
+const CUT = ["#efe3d3", "#c98f74", "#a9b7a4", "#e3c9a4", "#8fa3ad", "#e8d5c8"].map(rgb); // the papers of Shapes, nearest first
 // How a week's hill is coloured: along its edge, and deeper down.
 function pair(o, near) {
   const c = o.colours, dark = o.hour === "night" || o.hour === "dusk";
   if (o.look === "clouds") return [mix(c.low, [255, 255, 255], dark ? 0.62 : 0.86), mix(mix(c.low, c.near, dark ? 0.75 : 0.55), c.paper, 0.12 * near)];
+  if (o.look === "terraces") return [mix(c.low, mix(c.far, c.near, near ** 0.8), 0.8), mix(c.low, [255, 255, 255], dark ? 0.05 : 0.25)]; // still water, all sky
+  if (o.look === "garden") { const sand = mix(mix([246, 241, 231], c.low, dark ? 0.55 : 0.15), c.near, 0.08 * near); return [mix(sand, c.near, 0.22), sand]; }
+  if (o.look === "shapes") { const flat = mix(CUT[Math.round((1 - near) * (o.weeks - 1)) % CUT.length], c.low, dark ? 0.45 : 0.12); return [flat, flat]; }
   return [mix(c.far, c.near, near ** 0.8), mix(c.haze, c.paper, near ** 0.6)];
 }
 export function colours(hour, month, paper, look) {
@@ -119,7 +124,7 @@ function flat(canvas, { W, H, tone }, c) {
 // Chimneys and the like, laid over the painted hills.
 function over(canvas, e, o) {
   if (!e?.cover) return;
-  const c = document.createElement("canvas"), x = c.getContext("2d"), d = x.createImageData(e.W, e.H), dark = o.hour === "night" || o.hour === "dusk", lamp = [255, 224, 158], light = o.look === "rooftops" ? o.colours.far : dark ? lamp : mix(o.colours.paper, o.colours.far, 0.3); // chimneys stay the roof's colour
+  const c = document.createElement("canvas"), x = c.getContext("2d"), d = x.createImageData(e.W, e.H), dark = o.hour === "night" || o.hour === "dusk", light = o.look === "rooftops" ? o.colours.far : mix([255, 255, 255], o.colours.low, dark ? 0.5 : 0.2); // chimneys stay the roof's colour
   c.width = e.W; c.height = e.H;
   for (let i = 0; i < e.tone.length; i++) if (e.cover[i]) { const t = mix(o.colours.tree, light, e.tone[i] / 255), j = i * 4; d.data[j] = t[0]; d.data[j + 1] = t[1]; d.data[j + 2] = t[2]; d.data[j + 3] = e.cover[i]; }
   x.putImageData(d, 0, 0);

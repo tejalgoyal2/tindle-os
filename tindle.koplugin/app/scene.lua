@@ -379,7 +379,7 @@ function Scene.day(bb, o, day, x, w, week, only)
     for i, t in ipairs(grown) do
         local at = middle + (i % 2 == 0 and 1 or -1) * floor(i / 2) * px(27) * size
         last = { t[1], at, top(at) + px(5), px((t[2] - (i - 1) * 3) * size), tone, 250, i % 2 == 0 }
-        if i < #grown or not o.hold then Scene.stand(bb, unpack(last)) end
+        Scene.stand(bb, unpack(last))
     end
     if day < today and not only then
         for i = 0, 5 do

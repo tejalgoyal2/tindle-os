@@ -39,7 +39,7 @@ end
 
 function Habits:compose()
     local W, M, year = self.W, self.M, self.today:sub(1, 4)
-    local land = self:header(_("Habits"), "habits", 97, px(300), nil, { low = 150, moon = { 0.72, 62, 38 } })
+    local land = self:header(_("Habits"), "habits", 97, px(300), self:via(), { low = 150, moon = { 0.72, 62, 38 } })
     local function read(day) local r = Store.reading[day]; return r and (r.seconds or 0) >= 60 end
     local days, seconds = 0, 0
     for day, r in pairs(Store.reading) do if day:sub(1, 4) == year and read(day) then days, seconds = days + 1, seconds + r.seconds end end
