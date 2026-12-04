@@ -1,0 +1,76 @@
+-- A page made of rows: links, switches, sliders and choices. Every settings page is one of these,
+-- so they all look alike and none can run off the bottom of the screen.
+local Page = require("tindle/page")
+local _ = require("gettext")
+local px = Page.px
+
+local Rows = Page:extend{ place = "more", deep = true, title = "", from = 1 }
+
+function Rows:rows() return {} end
+function Rows:back() self.app:go("more") end
+function Rows:crown() self:header(self.title, "more", 151, px(262), _("More"), { moon = { 0.56, 62, 36 } }) return px(274) end
+
+local function tall(self, r)
+    if r.head then return px(84) end
+    if r.slide then return px(128) end
+    if r.pick then return px(84) + self:chips(0, -9999, self.W - 2 * self.M - px(92), r.pick, nil, "") + px(26) end
+    if r.bar then return px(150) end
+    return r.note and px(134) or px(102)
+end
+
+function Rows:compose()
+    local W, M, y = self.W, self.M, self:crown()
+    local rows, bottom = self:rows(), self.H - Page.NAV - px(8)
+    local last, used = #rows, y
+    for i = self.from, #rows do
+        used = used + tall(self, rows[i])
+        if used > bottom - (i < #rows and px(64) or 0) then last = i - 1 break end
+    end
+    self.hits = {} -- measuring chips left some behind
+    if self.deep then self:hit(W - px(380), 0, px(380), px(170), "back") end
+    if last < self.from then last = self.from end
+    for i = self.from, last do
+        local r = rows[i]
+        local h, x = tall(self, r), M + px(92)
+        for j = #self.hits, 1, -1 do if self.hits[j].what == "" then table.remove(self.hits, j) end end
+        if r.head then self:text(r.head, M, y + px(64), 44, { face = "display" })
+        else
+            if r.icon then self:icon(r.icon, M + px(30), y + px(52), 54, 0x44) end
+            local right = W - M
+            if r.on ~= nil then self:switch(right - px(96), y + px(46), r.on); right = right - px(120)
+            elseif r.value then right = right - self:text(r.value, right, y + px(60), 34, { align = "right", color = self.GREY, width = W * 0.5 }) - px(24) end
+            self:text(r.text, x, y + px(60), 42, { width = right - x })
+            if r.note then self:text(r.note, x, y + px(103), 30, { color = self.GREY, width = W - M - x }) end
+            if r.go then self:hit(0, y, W, h, "do", r.go) end
+            if r.slide then self:slider(x, y + px(98), W - M - x, r.slide, r.max, i) end
+            if r.pick then self:chips(x, y + px(88), W - M - x, r.pick, r.now, i) end
+            if r.bar then
+                local long = W - M - x
+                self:rect(x, y + px(92), long, px(30), self.MIST, 15)
+                self:rect(x, y + px(92), math.max(px(30), long * math.max(0, math.min(1, r.bar))), px(30), self.GREY, 15)
+            end
+        end
+        y = y + h
+    end
+    self.shown = rows
+    if last < #rows or self.from > 1 then
+        self:text(last < #rows and _("More below") or _("Back to the top"), W / 2, bottom - px(12), 34, { align = "center", color = self.GREY })
+        self:hit(W / 4, bottom - px(60), W / 2, px(68), "turn", last < #rows and last + 1 or 1)
+    end
+end
+
+function Rows:tapped(what, arg, ges)
+    if what == "do" then arg(self)
+    elseif what == "turn" then self.from = arg; self:refresh()
+    elseif type(what) == "number" and self.shown[what] then
+        self.shown[what].set(self.shown[what].slide and Page.slid(arg, ges) or arg, self)
+        self:refresh(0, px(262), self.W, self.H - Page.NAV - px(262))
+    end
+end
+function Rows:swiped(way)
+    if way == "north" then for _i, h in ipairs(self.hits) do if h.what == "turn" and h.arg > 1 then self.from = h.arg; return self:refresh() end end
+    elseif way == "south" and self.from > 1 then self.from = 1; self:refresh()
+    elseif way == "east" and self.deep then self:back() end
+end
+
+return Rows

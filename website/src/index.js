@@ -1,0 +1,419 @@
+import { DurableObject } from "cloudflare:workers";
+import { bind, readPage } from "./article.js";
+import { readCalendar } from "./ics.js";
+import pack from "../build/app.pack";
+
+const PIECE = 1024 * 1024;            // books travel in 1 MB pieces
+const ROOM = 800 * 1024 * 1024;       // the free plan stores 1 GB; stop well before it
+const KINDS = /\.(epub|pdf|cbz|cbr|mobi|azw3?|fb2|txt|djvu|docx|rtf|html?)$/i;
+
+const STAY = 90 * 864e5;              // a browser stays signed in this long after its last visit
+
+const json = (data, status = 200, headers = {}) =>
+  Response.json(data, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
+const no = (status, error) => json({ error }, status);
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+const token = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+
+// The newest Tindle for the Kindle: one line saying what's in it, then the files end to end.
+const APP = (() => {
+  const all = new Uint8Array(pack), end = all.indexOf(10);
+  return { ...JSON.parse(new TextDecoder().decode(all.subarray(0, end))), bytes: all.subarray(end + 1) };
+})();
+
+export default {
+  fetch(request, env) {
+    const url = new URL(request.url), local = ["localhost", "127.0.0.1", "host.docker.internal"].includes(url.hostname);
+    // Nothing is ever said in the clear: not the page, not the password, not the Kindle's key.
+    if (url.protocol === "http:" && !local) {
+      if (request.method !== "GET" && request.method !== "HEAD") return no(403, "Use https.");
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
+    if (url.pathname === "/release") return release(env);
+    if (!url.pathname.startsWith("/api/")) {
+      // The front door shows everybody the homepage, and takes whoever has signed in here straight to their own.
+      if (url.pathname === "/" && !url.search && /(?:^|; )tindle=\w{64}/.test(request.headers.get("cookie") ?? "")) return new Response(null, { status: 302, headers: { location: "/my", "cache-control": "no-store" } });
+      return env.ASSETS.fetch(request);
+    }
+    return env.BOX.get(env.BOX.idFromName("mine")).fetch(request);
+  },
+};
+
+// What the homepage's download button points at: the newest release, once the project is public.
+// Asked at most once an hour, however many people come by.
+let latest = { at: 0 };
+async function release(env) {
+  if (!env.REPO) return json({});
+  if (Date.now() - latest.at > 36e5) {
+    latest = { at: Date.now() };
+    try {
+      const r = await fetch(`https://api.github.com/repos/${env.REPO}/releases/latest`, { headers: { "user-agent": "tindle-os", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(6000), cf: { cacheTtl: 3600, cacheEverything: true } });
+      const got = r.ok ? await r.json() : null, file = got?.assets?.find((a) => a.name.endsWith(".zip"));
+      if (file) latest.found = { version: got.tag_name.replace(/^v/, ""), file: file.browser_download_url, page: `https://github.com/${env.REPO}` };
+    } catch (e) { console.warn("release:", e.message); }
+  }
+  return latest.found ? json(latest.found, 200, { "cache-control": "public, max-age=600" }) : json({});
+}
+
+export class Box extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS record (key TEXT PRIMARY KEY, at INTEGER, rev INTEGER, data TEXT);
+      CREATE INDEX IF NOT EXISTS record_rev ON record (rev);
+      CREATE TABLE IF NOT EXISTS book (id TEXT PRIMARY KEY, name TEXT, size INTEGER, state TEXT, at INTEGER);
+      CREATE TABLE IF NOT EXISTS piece (book TEXT, n INTEGER, data BLOB, PRIMARY KEY (book, n));
+      CREATE TABLE IF NOT EXISTS pass (hash TEXT PRIMARY KEY, who TEXT, at INTEGER, seen INTEGER);
+      CREATE TABLE IF NOT EXISTS note (k TEXT PRIMARY KEY, v TEXT);
+      CREATE TABLE IF NOT EXISTS cover (book TEXT PRIMARY KEY, data BLOB);
+      CREATE TABLE IF NOT EXISTS picture (id TEXT PRIMARY KEY, name TEXT, size INTEGER, at INTEGER, data BLOB);
+    `);
+    // Columns added after the first version.
+    const has = new Set(this.sql.exec("SELECT name FROM pragma_table_info('book')").toArray().map((c) => c.name));
+    for (const c of ["shelf TEXT", "series TEXT", "number REAL", "label TEXT"]) if (!has.has(c.split(" ")[0])) this.sql.exec(`ALTER TABLE book ADD COLUMN ${c}`);
+  }
+
+  one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
+  note(k, v) {
+    if (v === undefined) return JSON.parse(this.one("SELECT v FROM note WHERE k = ?", k)?.v ?? "null");
+    this.sql.exec("INSERT OR REPLACE INTO note VALUES (?, ?)", k, JSON.stringify(v));
+  }
+
+  // Slow down guessing: eight wrong tries shut the door on that visitor for fifteen minutes, and
+  // sixty from anywhere shut it for everyone. Browsers already signed in are not affected.
+  async doors(request, name) {
+    const from = (await sha("from" + (request.headers.get("cf-connecting-ip") ?? ""))).slice(0, 16);
+    return [[`tries:${name}:${from}`, 8], [`tries:${name}`, 60]];
+  }
+  async blocked(request, name) {
+    return (await this.doors(request, name)).some(([k, most]) => { const t = this.note(k); return t && t.n >= most && Date.now() - t.at < 9e5; });
+  }
+  async wrong(request, name) {
+    this.sql.exec("DELETE FROM note WHERE k LIKE 'tries:%' AND json_extract(v, '$.at') < ?", Date.now() - 9e5);
+    for (const [k] of await this.doors(request, name)) this.note(k, { n: (this.note(k)?.n ?? 0) + 1, at: Date.now() });
+  }
+
+  // Getting it right wipes your own slate, so a few typos never add up to a lockout.
+  async right(request, name) { this.sql.exec("DELETE FROM note WHERE k = ?", (await this.doors(request, name))[0][0]); }
+
+  async who(request) {
+    const bearer = request.headers.get("authorization")?.match(/^Bearer (\w{64})$/)?.[1];
+    const cookie = request.headers.get("cookie")?.match(/(?:^|; )tindle=(\w{64})/)?.[1];
+    if (!bearer && !cookie) return null;
+    const row = this.one("SELECT * FROM pass WHERE hash = ?", await sha(bearer ?? cookie));
+    if (!row || row.who !== (bearer ? "kindle" : "web")) return null;
+    if (row.who === "web") {
+      if (Date.now() - row.seen > STAY) { this.sql.exec("DELETE FROM pass WHERE hash = ?", row.hash); return null; }
+      if (Date.now() - row.seen > 864e5) this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), row.hash);
+    }
+    return row;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const [, , a, b, c, d] = url.pathname.split("/");
+    const did = (m, ...p) => request.method === m && p.every((x, i) => x === [a, b, c][i]);
+    try {
+      if (did("POST", "login")) return await this.login(request, url);
+      if (did("POST", "pair")) return await this.pair(request);
+      const me = await this.who(request);
+      if (!me) return no(401, "Sign in first.");
+
+      if (a === "kindle" && me.who === "kindle") {
+        if (did("POST", "kindle", "sync")) return await this.kindleSync(request, me);
+        if (did("GET", "kindle", "books")) return d === "cover" ? this.sendCover(c) : this.sendBook(c);
+        if (did("GET", "kindle", "pictures")) return this.sendPicture(c);
+        if (did("PUT", "kindle", "covers")) return await this.addCover(request, c, "b:" + c);
+        if (did("GET", "kindle", "app")) return this.sendApp(c);
+        if (did("GET", "kindle", "look")) return this.sendLook(c);
+        if (request.method === "POST" && b === "books" && url.pathname.endsWith("/got")) return this.gotBook(c);
+        return no(404, "Nothing here.");
+      }
+      if (me.who !== "web") return no(403, "Not for the Kindle.");
+      // Another site can't make your browser change things here.
+      const origin = request.headers.get("origin");
+      if (request.method !== "GET" && origin && new URL(origin).host !== url.host) return no(403, "Wrong site.");
+
+      if (did("POST", "sync")) {
+        const body = await request.json();
+        if (typeof body.zone === "string" && body.zone.length < 60) this.note("zone", body.zone);
+        await this.refreshCalendar();
+        return json({ ...this.merge(body), ...this.about() });
+      }
+      if (did("POST", "calendar")) return await this.setCalendar(request);
+      if (did("POST", "article")) return await this.article(request);
+      if (did("POST", "logout")) {
+        this.sql.exec("DELETE FROM pass WHERE hash = ?", me.hash);
+        return json({}, 200, { "set-cookie": "tindle=; Path=/; Max-Age=0" });
+      }
+      if (did("POST", "code")) return this.code();
+      if (did("DELETE", "kindle")) { this.sql.exec("DELETE FROM pass WHERE who = 'kindle'"); return json(this.about()); }
+      if (did("POST", "books") && !b) return await this.startBook(request);
+      if (did("GET", "books") && c === "cover") return this.sendCover(b);
+      if (did("PUT", "books") && c === "cover") return await this.addCover(request, b);
+      if (did("GET", "covers")) return this.sendCover("b:" + b);
+      if (did("GET", "pictures")) return this.sendPicture(b);
+      if (did("POST", "pictures")) return await this.addPicture(request, url);
+      if (did("DELETE", "pictures")) { this.sql.exec("DELETE FROM picture WHERE id = ?", b); return json(this.about()); }
+      if (did("PUT", "books")) return await this.addPiece(request, b, Number(c));
+      if (did("POST", "books") && c === "ready") return this.finishBook(b);
+      if (did("DELETE", "books")) { this.dropBook(b); return json(this.about()); }
+      return no(404, "Nothing here.");
+    } catch (e) {
+      if (e instanceof SyntaxError) return no(400, "That didn't look right.");
+      console.error(e);
+      return no(500, "Something broke.");
+    }
+  }
+
+  async login(request, url) {
+    if ((this.env.PASSWORD ?? "").length < 12) return no(503, "This site has no password yet, or one shorter than 12 characters. Nobody can sign in until that's fixed.");
+    if (await this.blocked(request, "login")) return no(429, "Too many tries. Wait fifteen minutes.");
+    const { password } = await request.json();
+    // Comparing hashes keeps timing from leaking the password.
+    if ((await sha("tindle" + password)) !== (await sha("tindle" + this.env.PASSWORD))) {
+      await this.wrong(request, "login");
+      return no(401, "That's not it.");
+    }
+    await this.right(request, "login");
+    const t = token();
+    this.sql.exec("INSERT INTO pass VALUES (?, 'web', ?, ?)", await sha(t), Date.now(), Date.now());
+    const secure = url.protocol === "https:" ? "; Secure" : "";
+    return json({}, 200, { "set-cookie": `tindle=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${STAY / 1000}${secure}` });
+  }
+
+  code() {
+    const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // easy to type on the Kindle
+    const code = [...crypto.getRandomValues(new Uint8Array(8))].map((n) => letters[n % 24]).join("");
+    this.note("code", { code, until: Date.now() + 6e5 });
+    return json({ code });
+  }
+
+  async pair(request) {
+    if (await this.blocked(request, "pair")) return no(429, "Too many tries.");
+    const { code } = await request.json();
+    const want = this.note("code");
+    if (!want || Date.now() > want.until || code !== want.code) { await this.wrong(request, "pair"); return no(403, "Wrong code."); }
+    this.note("code", null);
+    await this.right(request, "pair");
+    const key = token();
+    this.sql.exec("DELETE FROM pass WHERE who = 'kindle'"); // one Kindle, one key
+    this.sql.exec("INSERT INTO pass VALUES (?, 'kindle', ?, NULL)", await sha(key), Date.now());
+    return json({ key });
+  }
+
+  // Newest change to a thing wins; hand back everything the caller hasn't seen.
+  merge({ since = 0, changes = [] }) {
+    let rev = this.note("rev") ?? 0;
+    const limit = Math.floor(Date.now() / 1000) + 86400;
+    const mine = new Map();
+    for (const c of Array.isArray(changes) ? changes.slice(0, 20000) : []) {
+      const data = JSON.stringify(c?.data ?? null);
+      // t things, m marks, h highlights, w words, r reading by day, b books on the Kindle, s settings.
+      // Events (e) only ever come from the calendar link.
+      if (!/^[tmhwrsb]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 12000 || data[0] !== "{") continue;
+      const at = Math.min(Math.floor(c.at), limit);
+      const old = this.one("SELECT at FROM record WHERE key = ?", c.key);
+      if (old && old.at > at) continue;
+      this.sql.exec("INSERT OR REPLACE INTO record VALUES (?, ?, ?, ?)", c.key, at, ++rev, data);
+      mine.set(c.key, rev);
+    }
+    this.note("rev", rev);
+    const out = this.sql.exec("SELECT key, at, rev, data FROM record WHERE rev > ? ORDER BY rev", Number(since) || 0).toArray()
+      .filter((r) => mine.get(r.key) !== r.rev)
+      .map((r) => ({ key: r.key, at: r.at, data: JSON.parse(r.data) }));
+    return { rev, changes: out };
+  }
+
+  about() {
+    const kindle = this.one("SELECT at, seen FROM pass WHERE who = 'kindle'");
+    return {
+      books: this.sql.exec("SELECT id, name, size, state, at, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state != 'arriving' ORDER BY at DESC LIMIT 3000").toArray(),
+      kindle: kindle ? { seen: kindle.seen } : null,
+      calendar: this.note("calendar"),
+      pictures: this.sql.exec("SELECT id, name, size, at FROM picture ORDER BY at DESC").toArray(),
+      device: this.note("device"),
+      covers: this.sql.exec("SELECT substr(book, 3) AS id FROM cover WHERE book LIKE 'b:%'").toArray().map((c) => c.id),
+      build: APP.build,
+    };
+  }
+
+  async kindleSync(request, me) {
+    const body = await request.json();
+    await this.refreshCalendar();
+    const reply = this.merge(body);
+    this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), me.hash);
+    const n = (x) => (Number.isFinite(x) && x > 0 ? Math.floor(x) : undefined);
+    if (body.device) this.note("device", { w: n(body.device.w), h: n(body.device.h), free: n(body.device.free), battery: n(body.device.battery), build: n(body.device.build), reading: /^\w{16}$/.test(body.device.reading) ? body.device.reading : undefined, problem: typeof body.device.problem === "string" ? body.device.problem.slice(0, 600) : undefined });
+    reply.books = this.sql.exec("SELECT id, name, size, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state = 'waiting' ORDER BY series, number, at").toArray();
+    reply.pictures = this.sql.exec("SELECT id, size FROM picture").toArray();
+    reply.build = APP.build;
+    reply.looks = Object.fromEntries(Object.entries(APP.looks).map(([id, l]) => [id, l.sha]));
+    return json(reply);
+  }
+
+  async setCalendar(request) {
+    const { url } = await request.json();
+    const old = this.note("calendar")?.url;
+    this.note("calendar", url ? { url: String(url).trim().replace(/^webcal:/i, "https:"), checked: 0 } : null);
+    await this.refreshCalendar(true, old !== this.note("calendar")?.url);
+    return json({ ...this.merge({}), ...this.about() });
+  }
+
+  // Look at the calendar link at most once an hour, and only store what changed.
+  async refreshCalendar(now, different) {
+    const cal = this.note("calendar");
+    if (!now && (!cal || Date.now() - cal.checked < 36e5)) return;
+    let found = [];
+    if (cal) {
+      cal.checked = Date.now();
+      try {
+        const r = await fetch(cal.url, { signal: AbortSignal.timeout(12000) });
+        if (!r.ok) throw new Error("status " + r.status);
+        const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+        found = readCalendar(await r.text(), this.note("zone") ?? "UTC", day(-31), day(120)).slice(0, 1500);
+        delete cal.error;
+      } catch (e) {
+        console.warn("calendar:", e.message);
+        cal.error = "Couldn't read that calendar link.";
+        this.note("calendar", cal);
+        if (!different) return; // a hiccup: keep showing the last good copy
+      }
+      this.note("calendar", cal);
+    }
+    const old = new Map(this.sql.exec("SELECT key, data FROM record WHERE key LIKE 'e:%'").toArray().map((r) => [r.key, JSON.parse(r.data)]));
+    let rev = this.note("rev") ?? 0;
+    const at = Math.floor(Date.now() / 1000);
+    const save = (key, data) => this.sql.exec("INSERT OR REPLACE INTO record VALUES (?, ?, ?, ?)", key, at, ++rev, JSON.stringify(data));
+    for (const e of found) {
+      const key = "e:" + (await sha([e.uid, e.day, e.time, e.text].join("|"))).slice(0, 20);
+      if (!old.has(key) || old.get(key).gone) save(key, { text: e.text, day: e.day, time: e.time, at });
+      old.delete(key);
+    }
+    for (const [key, data] of old) if (!data.gone) save(key, { ...data, gone: true, at });
+    this.note("rev", rev);
+  }
+
+  async article(request) {
+    const { url } = await request.json();
+    if (!/^https?:\/\/\S+$/i.test(url ?? "")) return no(400, "That isn't a web address.");
+    const get = (u) => fetch(u, { signal: AbortSignal.timeout(15000), headers: { "user-agent": "Mozilla/5.0 (compatible; reader)", accept: "text/html,image/*;q=0.9,*/*;q=0.5" } });
+    let page;
+    try {
+      const r = await get(url);
+      if (r.ok && /html/.test(r.headers.get("content-type") ?? "")) page = readPage((await r.text()).slice(0, 4e6), r.url || url);
+    } catch { return no(502, "Couldn't open that page."); }
+    if (!page) return no(422, "Couldn't find an article on that page. It may need a login or load its text later.");
+    const data = await bind(page, url, get);
+    const id = token().slice(0, 16), name = page.title.replace(/[\/\\\x00-\x1f:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".epub";
+    this.sql.exec("INSERT INTO book (id, name, size, state, at, shelf) VALUES (?, ?, ?, 'arriving', ?, 'articles')", id, name, data.length, Date.now());
+    for (let n = 0; n * PIECE < data.length; n++) this.sql.exec("INSERT INTO piece VALUES (?, ?, ?)", id, n, data.slice(n * PIECE, (n + 1) * PIECE).buffer);
+    return this.finishBook(id);
+  }
+
+  async startBook(request) {
+    const { name, size, shelf, series, number, label } = await request.json();
+    const tidy = (s, n) => (typeof s === "string" && s.trim() ? s.replace(/[\/\\\x00-\x1f]/g, "-").replace(/^\.+/, "").trim().slice(0, n) : null);
+    if (typeof name !== "string" || name.length > 200 || !KINDS.test(name)) return no(415, "The Kindle can't open that kind of file.");
+    if (!(size > 0)) return no(400, "That file is empty.");
+    // Uploads that never finished don't get to hold on to space.
+    for (const b of this.sql.exec("SELECT id FROM book WHERE state = 'arriving' AND at < ?", Date.now() - 36e5).toArray()) this.dropBook(b.id);
+    const used = this.one("SELECT COALESCE(SUM(size), 0) AS n FROM book WHERE state != 'delivered'").n;
+    if (used + size > ROOM) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
+    const id = token().slice(0, 16);
+    this.sql.exec("INSERT INTO book (id, name, size, state, at, shelf, series, number, label) VALUES (?, ?, ?, 'arriving', ?, ?, ?, ?, ?)",
+      id, tidy(name, 200), size, Date.now(), shelf === "manga" ? "manga" : "books", tidy(series, 120), Number.isFinite(number) ? number : null, tidy(label, 20));
+    return json({ id, piece: PIECE });
+  }
+
+  async addPiece(request, id, n) {
+    const book = this.one("SELECT size FROM book WHERE id = ? AND state = 'arriving'", id);
+    const data = await request.arrayBuffer();
+    if (!book || !Number.isInteger(n) || n < 0 || n * PIECE >= book.size || data.byteLength > PIECE) return no(400, "That piece doesn't fit.");
+    this.sql.exec("INSERT OR REPLACE INTO piece VALUES (?, ?, ?)", id, n, data);
+    return json({});
+  }
+
+  finishBook(id) {
+    const book = this.one("SELECT * FROM book WHERE id = ? AND state = 'arriving'", id);
+    const got = this.one("SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM piece WHERE book = ?", id).n;
+    if (!book || got !== book.size) return no(400, "Some of the book is missing.");
+    // Sending the same thing again replaces the earlier one.
+    for (const b of this.sql.exec("SELECT id FROM book WHERE name = ? AND series IS ? AND id != ? AND state != 'arriving'", book.name, book.series, id).toArray()) this.dropBook(b.id);
+    this.sql.exec("UPDATE book SET state = 'waiting', at = ? WHERE id = ?", Date.now(), id);
+    return json(this.about());
+  }
+
+  dropBook(id) {
+    this.sql.exec("DELETE FROM piece WHERE book = ?", id);
+    this.sql.exec("DELETE FROM cover WHERE book = ?", id);
+    this.sql.exec("DELETE FROM book WHERE id = ?", id);
+  }
+
+  picture(row) {
+    if (!row) return no(404, "No such picture.");
+    const png = new Uint8Array(row.data, 0, 4)[0] === 137;
+    return new Response(row.data, { headers: { "content-type": png ? "image/png" : "image/jpeg", "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+  }
+  sendCover(id) { return this.picture(this.one("SELECT data FROM cover WHERE book = ?", id)); }
+  sendPicture(id) { return this.picture(this.one("SELECT data FROM picture WHERE id = ?", id)); }
+
+  // Only real pictures get stored, whatever the sender calls them.
+  async pictureFrom(request, most) {
+    const data = await request.arrayBuffer(), b = new Uint8Array(data);
+    const ok = (b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71) || (b[0] === 255 && b[1] === 216 && b[2] === 255);
+    return ok && b.length <= most ? data : null;
+  }
+  // A cover belongs to a book sent from here, or to one the Kindle told us about ("b:…").
+  async addCover(request, id, record) {
+    const data = await this.pictureFrom(request, 6e5);
+    const known = record ? this.one("SELECT 1 FROM record WHERE key = ?", record) : this.one("SELECT 1 FROM book WHERE id = ?", id);
+    if (!data || !known) return no(400, "That cover doesn't fit.");
+    this.sql.exec("INSERT OR REPLACE INTO cover VALUES (?, ?)", record ?? id, data);
+    return json({});
+  }
+  async addPicture(request, url) {
+    const data = await this.pictureFrom(request, 19e5);
+    if (!data) return no(400, "That picture is too big or isn't a picture.");
+    if (this.one("SELECT COUNT(*) AS n FROM picture").n >= 100) return no(507, "That's a hundred wallpapers. Remove one first.");
+    this.sql.exec("INSERT INTO picture VALUES (?, ?, ?, ?, ?)", token().slice(0, 16), (url.searchParams.get("name") ?? "").slice(0, 100), data.byteLength, Date.now(), data);
+    return json(this.about());
+  }
+
+  // A look for the calendar, whole: its code and its drawings.
+  sendLook(id) {
+    const l = Object.hasOwn(APP.looks, id) && APP.looks[id];
+    return l ? new Response(APP.bytes.slice(l.at, l.at + l.size), { headers: { "content-type": "application/json", "cache-control": "no-store" } }) : no(404, "No such look.");
+  }
+
+  sendApp(sha) {
+    if (!sha) return json({ build: APP.build, files: APP.files.map(({ name, sha, size }) => ({ name, sha, size })) });
+    const f = APP.files.find((f) => f.sha === sha);
+    if (!f) return no(404, "No such file.");
+    return new Response(APP.bytes.slice(f.at, f.at + f.size), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+  }
+
+  sendBook(id) {
+    const book = this.one("SELECT * FROM book WHERE id = ? AND state = 'waiting'", id);
+    if (!book) return no(404, "No such book.");
+    let n = 0;
+    const last = Math.ceil(book.size / PIECE);
+    const body = new ReadableStream({
+      pull: (out) => {
+        if (n >= last) return out.close();
+        out.enqueue(new Uint8Array(this.one("SELECT data FROM piece WHERE book = ? AND n = ?", id, n++).data));
+      },
+    });
+    return new Response(body, { headers: { "content-type": "application/octet-stream", "content-length": String(book.size), "cache-control": "no-store" } });
+  }
+
+  // The Kindle has it safely, so the copy here can go. The name stays as a record.
+  gotBook(id) {
+    this.sql.exec("DELETE FROM piece WHERE book = ?", id);
+    this.sql.exec("UPDATE book SET state = 'delivered', at = ? WHERE id = ? AND state = 'waiting'", Date.now(), id);
+    return json({});
+  }
+}

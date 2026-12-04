@@ -1,0 +1,310 @@
+-- A full-screen page: draw it once in compose(), remember what can be tapped. Every page wears
+-- the same two things: a black band on top and the row of places along the bottom, so there is
+-- always a way to everywhere. Sizes are given for a 1264-wide screen and scaled to the real one.
+local Blitbuffer = require("ffi/blitbuffer")
+local Device = require("device")
+local Font = require("ui/font")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local TextBoxWidget = require("ui/widget/textboxwidget")
+local TextWidget = require("ui/widget/textwidget")
+local UIManager = require("ui/uimanager")
+local logger = require("logger")
+local on = require("tindle/on")
+local Art = require("tindle/art")
+local Safe = require("tindle/safe")
+local Scene = require("tindle/scene")
+local _ = require("gettext")
+local Screen = Device.screen
+
+local Page = InputContainer:extend{
+    covers_fullscreen = true, app = nil, place = nil, lift = 0,
+    BLACK = Blitbuffer.COLOR_BLACK, WHITE = Blitbuffer.COLOR_WHITE,
+    INK = Blitbuffer.Color8(0x22), GREY = Blitbuffer.Color8(0x66), PALE = Blitbuffer.Color8(0xBB), MIST = Blitbuffer.Color8(0xEE), DIM = Blitbuffer.Color8(0x55), SLATE = Blitbuffer.Color8(0x44),
+}
+
+-- Headings and numbers in Kaisei Tokumin, everything else in Zen Kaku Gothic New. KOReader looks
+-- for fonts from its own fonts folder, so a full path has to climb out of there first.
+local OURS = (on.dir:sub(1, 1) == "/" and ("../"):rep(24) .. on.dir:sub(2) or "../" .. on.dir) .. "/fonts/Tindle-"
+local FACES = { regular = OURS .. "Text.ttf", bold = OURS .. "Bold.ttf", display = OURS .. "Display.ttf", read = OURS .. "Read.ttf" }
+local unit = Screen:scaleBySize(1000) / 1000
+
+function Page.px(n) return math.floor(n * math.min(Screen:getWidth(), Screen:getHeight()) / 1264 + 0.5) end
+local px = Page.px
+function Page.face(name, size) return Font:getFace(FACES[name] or name, math.max(1, px(size) / unit)) end
+
+Page.NAV = px(118)
+local PLACES = { { "home", _("Today") }, { "shelves", _("Library") }, { "habits", _("Habits") }, { "words", _("Words") }, { "sudoku", _("Sudoku") }, { "more", _("More") } }
+
+function Page:init()
+    self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+    self.W, self.H, self.M = self.dimen.w, self.dimen.h, px(48)
+    if self.tall then -- a panel that slides over the bottom of what's there
+        self.covers_fullscreen = false
+        self.H = math.min(self.H, self.tall)
+        self.lift = self.dimen.h - self.H
+    end
+    self.ges_events = {}
+    for _i, g in ipairs{ "tap", "hold", "swipe" } do
+        self.ges_events[g:gsub("^%l", string.upper)] = { GestureRange:new{ ges = g, range = self.dimen } }
+    end
+    if self.setup then self:setup() end
+end
+
+function Page:text(str, x, base, size, opt)
+    opt = opt or {}
+    local w = TextWidget:new{ text = str, face = self.face(opt.face or opt.bold and "bold" or "regular", size), padding = 0,
+        fgcolor = opt.color or self.INK, max_width = opt.width and math.max(1, math.floor(opt.width)) }
+    local tw = w:getSize().w
+    if opt.align == "right" then x = x - tw elseif opt.align == "center" then x = x - tw / 2 end
+    if not opt.measure then w:paintTo(self.bb, math.floor(x), math.floor(base - w:getBaseline())) end
+    w:free()
+    return tw
+end
+
+function Page:para(str, x, y, width, size, opt)
+    opt = opt or {}
+    local w = TextBoxWidget:new{ text = str, face = self.face(opt.face or opt.bold and "bold" or "regular", size), width = math.floor(width),
+        alignment = opt.align or "left", fgcolor = opt.clear and self.WHITE or opt.color or self.INK, bgcolor = opt.clear and self.BLACK or opt.back, line_height = opt.line or 0.35,
+        height = opt.height, height_adjust = opt.height ~= nil, height_overflow_show_ellipsis = opt.height ~= nil }
+    local h = w:getSize().h
+    if not opt.measure then
+        if opt.clear then -- over a picture: its letters only, as a stencil
+            local own = Blitbuffer.new(w:getSize().w, h, Blitbuffer.TYPE_BB8)
+            w:paintTo(own, 0, 0)
+            self.bb:colorblitFrom(own, math.floor(x), math.floor(y), 0, 0, own:getWidth(), h, opt.color)
+            own:free()
+        else w:paintTo(self.bb, math.floor(x), math.floor(y)) end
+    end
+    w:free()
+    return h
+end
+
+function Page:rect(x, y, w, h, color, radius)
+    x, y, w, h = math.floor(x), math.floor(y), math.floor(w), math.floor(h)
+    if radius then Scene.round(self.bb, x, y, w, h, px(radius), color.a) else self.bb:paintRect(x, y, w, h, color) end
+end
+
+function Page:frame(x, y, w, h, line, radius, color)
+    Scene.round(self.bb, x, y, w, h, px(radius or 0), (color or self.INK).a, px(line))
+end
+
+function Page:button(label, x, y, w, h, what, arg, dark, icon)
+    if dark then self:rect(x, y, w, h, self.SLATE, 28) else self:rect(x, y, w, h, self.MIST, 28) end
+    local tw = self:text(label, 0, 0, 40, { measure = true, width = w - px(100) })
+    local left = x + (w - tw - (icon and px(60) or 0)) / 2
+    if icon then self:icon(icon, left + px(20), y + h / 2, 42, dark and 255 or 0x33) end
+    self:text(label, left + (icon and px(60) or 0), y + h / 2 + px(14), 40, { color = dark and self.WHITE, width = w - px(100) })
+    self:hit(x, y, w, h, what, arg)
+end
+
+function Page:hit(x, y, w, h, what, arg) self.hits[#self.hits + 1] = { x = x, y = y, w = w, h = h, what = what, arg = arg } end
+
+-- A cover standing on its shelf; when a book has none, a plain one with its first letter.
+function Page:cover(id, title, x, y, w, h, big)
+    x, y, w, h = math.floor(x), math.floor(y), math.floor(w), math.floor(h)
+    if id and Art.paint(self.bb, require("tindle/library").coverFile(id), x, y, w, h, 0) then
+        self:frame(x, y, w, h, 1, 0, self.GREY)
+        return true
+    end
+    self:rect(x, y, w, h, self.DIM)
+    if big then self:para(title, x + w * 0.09, y + w * 0.1, w * 0.82, 34, { face = "display", color = self.WHITE, back = self.DIM, height = math.floor(h * 0.7), line = 0.2 })
+    else self:text((title:match("^[%z\1-\127\194-\244][\128-\191]*") or ""):upper(), x + w / 2, y + h / 2 + px(16), 46, { face = "display", color = self.WHITE, align = "center" }) end
+    return false
+end
+
+-- One of our own drawings, its middle at x, y.
+function Page:icon(name, x, y, size, tone, light)
+    size = px(size)
+    return Scene.stand(self.bb, name, x, y + size / 2, size, tone or 0x22, light or 255)
+end
+
+-- Controls ---------------------------------------------------------------------------------
+
+-- A line you can pull by tapping along it, with a step less and a step more at its ends.
+function Page:slider(x, y, w, at, max, what)
+    local knob = px(26)
+    self:icon("i-minus", x + px(24), y, 40, 0x55)
+    self:icon("i-plus", x + w - px(24), y, 40, 0x55)
+    local from, long = x + px(80), w - px(160)
+    self:rect(from, y - px(5), long, px(10), self.PALE, 5)
+    local here = max > 0 and math.max(0, math.min(1, at / max)) or 0
+    self:rect(from, y - px(5), math.max(px(10), long * here), px(10), self.SLATE, 5)
+    Scene.round(self.bb, from + long * here - knob, y - knob, knob * 2, knob * 2, knob, 0x33)
+    self:hit(from - px(10), y - px(50), long + px(20), px(100), what, { from = from, long = long, max = max })
+    self:hit(x - px(20), y - px(50), px(90), px(100), what, { step = -1, at = at, max = max })
+    self:hit(x + w - px(70), y - px(50), px(90), px(100), what, { step = 1, at = at, max = max })
+end
+-- What a tap on a slider asks for.
+function Page.slid(arg, ges)
+    local v = arg.step and arg.at + arg.step or (ges.pos.x - arg.from) / arg.long * arg.max
+    return math.max(0, math.min(arg.max, math.floor(v + 0.5)))
+end
+
+function Page:switch(x, y, yes)
+    local w, h = px(96), px(54)
+    self:rect(x, y - h / 2, w, h, yes and self.SLATE or self.PALE, 27)
+    Scene.round(self.bb, yes and x + w - h + px(6) or x + px(6), y - h / 2 + px(6), h - px(12), h - px(12), h / 2, 255)
+end
+
+-- One of a few. Wraps onto as many lines as it needs; gives back how tall it was.
+function Page:chips(x, y, w, list, now, what)
+    local cx, cy, h = x, y, px(70)
+    for _i, c in ipairs(list) do
+        local cw = self:text(c[1], 0, 0, 34, { measure = true }) + px(48)
+        if cx + cw > x + w and cx > x then cx, cy = x, cy + h + px(14) end
+        local here = c[2] == now
+        self:rect(cx, cy, cw, h, here and self.SLATE or self.MIST, 35)
+        self:text(c[1], cx + px(24), cy + px(47), 34, { color = here and self.WHITE })
+        self:hit(cx, cy - px(6), cw, h + px(12), what, c[2])
+        cx = cx + cw + px(14)
+    end
+    return cy + h - y
+end
+
+-- Whoever stands on today, passing through another page.
+function Page:traveller(land, along)
+    local look, x = require("tindle/looks").get(land.look), land.W * along
+    if look.today then look.today(self.bb, land, x, land.crests[#land.crests][math.floor(x)], 1) end
+end
+
+-- The top of every page is a corner of the same valley, under the same sky. Gives back the land,
+-- so a page can stand something of its own on it.
+function Page:land(h, name, seed, o)
+    o = o or {}
+    local now = os.date("*t")
+    local hour = Scene.hour(now.hour)
+    local dark = hour == "night" or hour == "dusk"
+    local land = { W = self.W, M = self.M, H = h, year = seed, look = require("tindle/looks").now(), month = 1, weeks = o.weeks or 2, first = h - px(o.low or 132), pitch = px(o.pitch or 58), hour = hour, tall = o.tall or 0.62, melt = o.melt or 62,
+        cold = now.month > 10 or now.month < 4, day = 0, moon = dark and Scene.moon(os.time()) or nil, moon_x = o.moon and math.floor(self.W * o.moon[1]), moon_y = o.moon and px(o.moon[2]), moon_r = o.moon and px(o.moon[3]) }
+    land.crests = Scene.paint(self.bb, land, name)
+    self.SKY = Scene.ink(hour, land.look)
+    return land
+end
+-- Stand a drawing on one of its hills, `along` from 0 to 1, if things grow in this look.
+function Page:plant(land, name, along, size, week, tone, flip)
+    if not require("tindle/looks").get(land.look).grows then return end
+    local x = land.W * along
+    Scene.stand(self.bb, name, x, land.crests[week or #land.crests][math.floor(x)] + px(5), px(size), tone or 0x4A, 250, flip)
+end
+function Page:header(title, name, seed, h, right, o)
+    local land = self:land(h, name, seed, o)
+    local room = self.W - 2 * self.M
+    if right then
+        room = room - self:text(right, self.W - self.M, px(108), 36, { align = "right", color = self.SKY }) - px(90)
+        self:icon("i-left", self.W - self.M - self:text(right, 0, 0, 36, { measure = true }) - px(30), px(95), 36, self.SKY.a)
+        self:hit(self.W - px(380), 0, px(380), px(170), "back")
+    end
+    local size = 88
+    while size > 48 and self:text(title, 0, 0, size, { face = "display", measure = true }) > room do size = size - 6 end
+    self:text(title, self.M - px(3), px(124), size, { face = "display", color = self.SKY, width = room })
+    return land
+end
+
+-- The places along the bottom: a drawing and its name, with a soft patch under the one you're in.
+function Page:places()
+    local y, w = self.H - Page.NAV, self.W / #PLACES
+    for i, p in ipairs(PLACES) do
+        local here, x = p[1] == self.place, (i - 0.5) * w
+        if here then self:rect(x - px(62), y + px(2), px(124), px(66), Blitbuffer.Color8(0xDD), 33) end
+        self:icon("i-" .. p[1], x, y + px(35), 50, here and 0x11 or 0x66)
+        self:text(p[2], x, y + px(98), 27, { align = "center", bold = here, color = not here and self.GREY })
+        self:hit((i - 1) * w, y, w, Page.NAV, "go", p[1])
+    end
+end
+
+function Page:draw()
+    self.bb = Blitbuffer.new(self.W, self.H, Blitbuffer.TYPE_BB8)
+    self.bb:fill(self.WHITE)
+    self.hits = {}
+    if self.tall then -- its upper edge: a soft shadow, round corners, a handle
+        self.bb:fill(self.MIST)
+        Scene.round(self.bb, 0, px(4), self.W, self.H + px(60), px(40), 255)
+        Scene.round(self.bb, (self.W - px(110)) / 2, px(20), px(110), px(9), px(4), 0xBB)
+    end
+    local ok, err = pcall(self.compose, self)
+    if not ok then -- one broken page must never take the rest down with it
+        self.broken = tostring(err)
+        on.problem = (self.place or "page") .. ": " .. self.broken
+        logger.err("Tindle:", on.problem)
+        self.bb:fill(self.WHITE)
+        self.hits = {}
+        self:para(_("This page couldn't be drawn. Everything you've written down is safe. Sync from More; a fix may be waiting."), self.M, px(260), self.W - 2 * self.M, 46)
+    end
+    if self.place then self:places() end
+end
+
+-- KOReader calls these four itself, and would stop at the first error in them. So none gets out.
+function Page:paintTo(bb, x, y)
+    Safe.call("painting " .. (self.place or "a page"), function()
+        if not self.bb then self:draw() end
+        bb:blitFrom(self.bb, x, y + self.lift, 0, 0, self.W, self.H)
+    end)
+end
+
+-- Draw again. Naming the part that changed keeps the rest of the screen still.
+function Page:refresh(x, y, w, h)
+    if self.bb then self.bb:free(); self.bb = nil end
+    local part = Geom:new{ x = math.floor(x or 0), y = math.floor(y or 0) + self.lift, w = math.floor(w or self.W), h = math.floor(h or self.H) }
+    UIManager:setDirty(self, function() return "ui", part end)
+end
+
+function Page:onShow()
+    local part = Geom:new{ x = 0, y = self.lift, w = self.W, h = self.H }
+    UIManager:setDirty(self, function() return self.tall and "ui" or "full", part end)
+    return true
+end
+function Page:onCloseWidget()
+    if self.bb then self.bb:free(); self.bb = nil end
+    if self.tall then
+        local part = Geom:new{ x = 0, y = self.lift, w = self.W, h = self.H }
+        UIManager:setDirty(nil, function() return "ui", part end)
+    end
+end
+function Page:shut() UIManager:close(self) end
+
+function Page:whatIsAt(ges)
+    for i = #(self.hits or {}), 1, -1 do
+        local h = self.hits[i]
+        local y = ges.pos.y - self.lift
+        if ges.pos.x >= h.x and ges.pos.x < h.x + h.w and y >= h.y and y < h.y + h.h then return h end
+    end
+end
+-- A tap that goes wrong is noted for the website and forgotten here. KOReader itself would stop.
+function Page:handleEvent(event)
+    local ok, result = pcall(InputContainer.handleEvent, self, event)
+    if ok then return result end
+    on.problem = (self.place or "page") .. ": " .. tostring(result)
+    logger.err("Tindle:", on.problem)
+    return true
+end
+function Page:safely(fn, ...)
+    if not fn then return end
+    local ok, err = pcall(fn, self, ...)
+    if not ok then on.problem = (self.place or "page") .. ": " .. tostring(err); logger.err("Tindle:", on.problem) end
+end
+function Page:onTap(_, ges)
+    if self.tall and ges.pos.y < self.lift then self:shut() return true end
+    local h = self:whatIsAt(ges)
+    if not h then return true end
+    if h.what == "back" then self:safely(self.back)
+    elseif h.what == "go" then if h.arg ~= self.place or self.deep then self:safely(function() self.app:go(h.arg) end) end
+    else self:safely(self.tapped, h.what, h.arg, ges) end
+    return true
+end
+function Page:onHold(_, ges)
+    local h = self:whatIsAt(ges)
+    if h then self:safely(self.held, h.what, h.arg) end
+    return true
+end
+-- From the top edge down is the light and everything else, on every page.
+function Page:onSwipe(_, ges)
+    if self.tall then if ges.direction == "south" then self:shut() end return true end
+    if ges.direction == "south" and ges.pos.y < self.H / 6 and self.place then self:safely(function() self.app:go("more") end)
+    elseif self.swiped then self:safely(self.swiped, ges.direction, ges) end
+    return true
+end
+function Page:back() self.app:go("home") end
+
+return Page

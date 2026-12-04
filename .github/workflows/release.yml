@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # checkout can lose the annotation of the tag it checks out
+      - name: Fetch the tag's message
+        run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install, pack and check
+        working-directory: website
+        run: |
+          npm ci
+          node pack.mjs
+          npm run check
+      - name: Build the zip
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          zip="tindle-os-$version.zip"
+          mkdir -p dist
+          cp -R tindle.koplugin dist/
+          cp LICENSE dist/tindle.koplugin/
+          (cd dist && zip -r -X "$zip" tindle.koplugin -x '*/.*')
+          (cd dist && sha256sum "$zip" > "$zip.sha256")
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > dist/notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/tindle-os-$version.zip" "dist/tindle-os-$version.zip.sha256" \
+            --verify-tag --title "Tindle OS $version" --notes-file dist/notes.md

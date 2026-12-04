@@ -1,0 +1,269 @@
+--[[
+The library is a bookcase. What you're reading stands face out at the top. Everything else has
+its spine to you, so a whole library fits on a page or two; a manga or a folder of books is one
+box, however long. Tap anything to take it down and look at it.
+]]
+local Blitbuffer = require("ffi/blitbuffer")
+local ffi = require("ffi")
+local md5 = require("ffi/sha2").md5
+local Library = require("tindle/library")
+local Page = require("tindle/page")
+local Scene = require("tindle/scene")
+local Sync = require("tindle/sync")
+local _ = require("gettext")
+local px = Page.px
+
+local Shelves = Page:extend{ place = "shelves", group = nil, from = 1 }
+local TOP, PLANK = px(206), px(22)
+
+local function short(t) return (t:match("^(.-):%s") or t):gsub("%s*%(.-%)%s*$", "") end
+
+-- Hand it a title, get the same looks every time.
+local function looks(name)
+    local h = md5(name)
+    local function n(i) return tonumber(h:sub(i, i + 1), 16) end
+    local tones = { 0x22, 0x33, 0x55, 0x66, 0x88, 0xAA, 0xCC, 0xEE, 0xFF }
+    return { tone = tones[n(1) % #tones + 1], tall = n(3) % 40, trim = n(5) % 6, seed = n(7) + 1 }
+end
+
+-- Lay everything out on planks once; drawing just follows the list.
+function Shelves:setup()
+    self.deep = self.group ~= nil
+    self.lib = Library.scan()
+    self.planks = {}
+    local W, M = self.W, self.M
+    local plank, room
+    local function begin(high, label) plank = { high = high, label = label, things = {} }; room = W - 2 * M; self.planks[#self.planks + 1] = plank end
+    local function put(t, high, label)
+        if not plank or plank.high ~= high or t.w > room then begin(high, label) end
+        t.x = W - M - room
+        room = room - t.w - (t.gap or px(5))
+        plank.things[#plank.things + 1] = t
+        plank.room = room
+    end
+    local function spine(b)
+        local size = require("libs/libkoreader-lfs").attributes(b.file, "size") or 0
+        put({ kind = "spine", item = b, name = short(b.rec.title or b.name), w = px(60 + math.min(36, size / 90000) + math.max(0, math.min(14, #short(b.rec.title or b.name) - 20))) }, px(322), nil)
+    end
+    local function box(s) put({ kind = "box", set = s, name = s.name, w = px(118 + math.min(60, #s.items / 2)), gap = px(12) }, px(322), nil) end
+    local function open(label) plank = nil; self.next_label = label end
+    local function each(list, label)
+        if #list == 0 then return end
+        open(label)
+        local at = #self.planks + 1
+        for _i, b in ipairs(list) do if b.items then box(b) else spine(b) end end
+        if self.planks[at] then self.planks[at].label = label end
+    end
+
+    if self.group then
+        for _i, b in ipairs(self.group.items) do put({ kind = "front", item = b, name = short(b.rec.title or b.name), w = px(236), gap = px(66) }, px(354)) end
+        return
+    end
+    local now, new, done, manga = {}, {}, {}, {}
+    for _i, s in ipairs{ "books", "articles" } do
+        for _j, b in ipairs(self.lib[s]) do
+            local read = b.rec and b.rec.read or 0
+            if b.items then new[#new + 1] = b
+            elseif s == "articles" then -- they get a pile of their own
+            elseif read > 0.97 then done[#done + 1] = b
+            elseif read > 0 then now[#now + 1] = b
+            else new[#new + 1] = b end
+        end
+    end
+    for _i, s in ipairs(self.lib.manga) do
+        local item = Library.continue(s)
+        if s.at > 0 and s.done < #s.items and (item.rec.read or 0) > 0 or (s.done > 0 and s.done < #s.items) then now[#now + 1] = { set = s, item = s.items[1], at = s.at } end
+        manga[#manga + 1] = s
+    end
+    table.sort(now, function(a, b) return (a.at or 0) > (b.at or 0) end)
+    -- The books in your hands: at most four face out, the rest go back in the row.
+    for i, b in ipairs(now) do
+        if i <= 4 then put({ kind = "front", item = b.item or b, set = b.set, name = b.set and b.set.name or short(b.rec.title or b.name), w = px(236), gap = px(66) }, px(354), _("Reading now"))
+        elseif not b.set then table.insert(new, 1, b) end
+    end
+    if self.planks[1] then self.planks[1].label = _("Reading now") end
+    each(new, #now > 0 and _("To read") or _("Books"))
+    each(manga, _("Manga"))
+    if #self.lib.articles > 0 then
+        open()
+        local at = #self.planks + 1
+        for _i, b in ipairs(self.lib.articles) do put({ kind = "paper", item = b, name = short(b.rec.title or b.name), w = px(190), gap = px(14) }, px(322)) end
+        self.planks[at].label = _("Articles")
+    end
+    each(done, _("Finished"))
+end
+
+-- Words up the back of a book: written flat, then turned on their side. Long titles take two
+-- lines when the book is thick enough, and shrink a little before they're cut.
+function Shelves:upright(text, x, y, w, h, size, tone, back)
+    local TextWidget = require("ui/widget/textwidget")
+    local function long(str, sz) local t = TextWidget:new{ text = str, face = Page.face("display", sz), padding = 0 }; local n = t:getSize().w; t:free(); return n end
+    local lines = { text }
+    while size > 20 and long(text, size) > h do
+        local a, b
+        if w > px(size) * 2.3 then -- room for two: break where the halves come out most even
+            local best
+            for at in text:gmatch("()%s") do
+                local l, r = text:sub(1, at - 1), text:sub(at + 1)
+                local worst = math.max(long(l, size), long(r, size))
+                if not best or worst < best then best, a, b = worst, l, r end
+            end
+            if best and best <= h then lines = { a, b } break end
+        end
+        size = size - 2
+    end
+    local high = px(size) * 1.12
+    for i, str in ipairs(lines) do
+        local t = TextWidget:new{ text = str, face = Page.face("display", size), padding = 0, max_width = math.floor(h), fgcolor = Blitbuffer.COLOR_WHITE }
+        local tw, th = t:getSize().w, t:getSize().h
+        local flat = Blitbuffer.new(math.max(1, tw), math.max(1, th), Blitbuffer.TYPE_BB8)
+        t:paintTo(flat, 0, 0)
+        t:free()
+        -- The first line is on the right once it's turned.
+        local left, top = math.floor(x + w / 2 + ((#lines + 1) / 2 - i) * high - th / 2), math.floor(y + (h - tw) / 2)
+        for fx = 0, tw - 1 do
+            local line = top + fx
+            if line >= 0 and line < self.H then
+                local out = ffi.cast("uint8_t *", self.bb:getPixelP(0, line))
+                for fy = 0, th - 1 do
+                    local a, to = flat:getPixelP(fx, fy)[0].a, left + th - 1 - fy
+                    if a > 0 and to >= 0 and to < self.W then out[to] = math.floor((back + (tone - back) * a / 255) / 17 + 0.5) * 17 end
+                end
+            end
+        end
+        flat:free()
+    end
+end
+
+local function outline(self, x, y, w, h, seed, tone)
+    Scene.stroke(self.bb, { { x, y + h }, { x + px(1), y }, { x + w, y + px(1) }, { x + w - px(1), y + h } }, px(4), tone or 0x22, seed, px(1.4))
+end
+
+function Shelves:spine(t, floor)
+    local l = looks(t.name)
+    local h = px(264 + l.tall)
+    local x, y, w = t.x, floor - h, t.w
+    local dark = l.tone < 0x99
+    self:rect(x, y, w, h, Blitbuffer.Color8(l.tone), 5)
+    local line = dark and 0xDD or 0x44
+    if l.trim == 1 or l.trim == 4 then for _i, at in ipairs{ 0.07, 0.11, 0.87, 0.91 } do self:rect(x + px(4), y + h * at, w - px(8), px(3), Blitbuffer.Color8(line)) end
+    elseif l.trim == 2 then for i = 0, 3 do self:rect(x + w / 2 - px(4), y + h * 0.86 + i * px(9) - px(2), px(8), px(5), Blitbuffer.Color8(line), 3) end
+    elseif l.trim == 3 then self:rect(x + px(6), y + px(12), w - px(12), px(18), Blitbuffer.Color8(line), 4)
+    elseif l.trim == 5 then Scene.stroke(self.bb, { { x + px(8), y + h - px(34) }, { x + w / 2, y + h - px(20) }, { x + w - px(8), y + h - px(34) } }, px(3), line, l.seed, px(1)) end
+    outline(self, x, y, w, h, l.seed)
+    self:upright(t.name, x + px(4), y + h * 0.13, w - px(8), h * 0.73, 30, dark and 255 or 0x11, l.tone)
+    local read = t.item.rec.read or 0
+    if read > 0.97 then Scene.stand(self.bb, "i-check", x + w / 2, y - px(4), px(30), 0x55, 255) end
+end
+
+function Shelves:box(t, floor)
+    local l, s = looks(t.name), t.set
+    local h, x, w = px(292), t.x, t.w
+    local y = floor - h
+    self:rect(x, y, w, h, Blitbuffer.Color8(0xDD), 5)
+    -- The volumes inside, seen from behind.
+    local n = math.min(#s.items, math.floor((w - px(16)) / px(13)))
+    for i = 1, n do
+        local vx = x + px(8) + (i - 1) * (w - px(16)) / n
+        self:rect(vx, y + px(10), (w - px(16)) / n - px(3), px(50), Blitbuffer.Color8(i <= s.done / #s.items * n and 0x55 or (i + l.seed) % 3 == 0 and 0xBB or 255), 2)
+    end
+    self:rect(x + px(4), y + px(48), w - px(8), h - px(52), Blitbuffer.Color8(l.tone < 0x99 and 0x44 or 0xEE), 3)
+    outline(self, x, y, w, h, l.seed)
+    local dark = l.tone < 0x99
+    self:upright(t.name, x, y + px(56), w, h - px(104), 36, dark and 255 or 0x11, dark and 0x44 or 0xEE)
+    self:text(tostring(#s.items), x + w / 2, floor - px(14), 28, { bold = true, align = "center", color = dark and self.WHITE })
+end
+
+function Shelves:front(t, floor)
+    local w, h = px(200), px(300)
+    self:cover(t.item.id, t.name, t.x, floor - h, w, h, true)
+    outline(self, t.x, floor - h, w, h, looks(t.name).seed)
+    local read = t.set and t.set.done / #t.set.items or t.item.rec.read or 0
+    if read > 0.97 then Scene.stand(self.bb, "d-star", t.x + w - px(14), floor - h + px(44), px(70), 0x33, 255)
+    elseif read > 0 then -- a bookmark hanging out, as far down as you've read
+        local bx, len = t.x + w - px(48), px(40) + (h - px(70)) * math.min(1, read)
+        self:rect(bx, floor - h - px(8), px(26), len, self.WHITE, 3)
+        self:rect(bx + px(3), floor - h - px(8), px(20), len - px(3), self.GREY, 3)
+    end
+end
+
+function Shelves:paper(t, floor)
+    local w, h, l = t.w, px(230), looks(t.name)
+    local y = floor - h
+    self:rect(t.x, y, w, h, self.WHITE)
+    outline(self, t.x, y, w, h, l.seed, 0x44)
+    self:para(t.name, t.x + px(14), y + px(16), w - px(28), 26, { face = "display", height = px(104), line = 0.15 })
+    for i = 0, 2 do Scene.stroke(self.bb, { { t.x + px(16), y + px(138) + i * px(18) }, { t.x + w - px(i == 2 and 80 or 18), y + px(137) + i * px(18) } }, px(3), 0xAA, l.seed + i, px(1.2)) end
+end
+
+function Shelves:compose()
+    local W, M = self.W, self.M
+    local land = self:header(self.group and self.group.name or _("Library"), "shelves", 71, TOP, self.group and _("Library") or nil, { low = 96, pitch = 44, tall = 0.42, melt = 44 })
+    if not self.group then self:plant(land, "cabin", 0.62, 56) end
+    if #self.planks == 0 then
+        self:icon("d-box", W / 2, px(560), 260, 0x55)
+        self:para(Sync.paired() and _("An empty bookcase. Send files from your website, refresh, and they'll be standing here.") or _("An empty bookcase. Connect your website from More, then send files from it."), M + px(80), px(740), W - 2 * M - px(160), 42, { align = "center", color = self.GREY })
+        return
+    end
+    if self.from > #self.planks then self.from = 1 end
+    local y, bottom, last, missing = TOP + px(14), self.H - Page.NAV - px(6), #self.planks, {}
+    local doodles = { "d-plant", "d-cat", "d-lamp", "d-globe", "d-mug", "d-clock" }
+    for i = self.from, #self.planks do
+        local p = self.planks[i]
+        local head = p.label and px(46) or 0
+        local need = head + p.high + PLANK
+        if y + need > bottom - (i < #self.planks and px(56) or 0) and i > self.from then last = i - 1 break end
+        if p.label then self:text(p.label, M, y + px(36), 32, { color = self.GREY }) end
+        local floor = y + head + p.high
+        for _i, t in ipairs(p.things) do
+            self[t.kind](self, t, floor)
+            self:hit(t.x - px(3), floor - p.high, t.w + (t.gap or px(5)), p.high + PLANK, "take", t)
+            if t.kind == "front" then missing[#missing + 1] = t.item end
+        end
+        -- What's left of the shelf belongs to whoever lives here.
+        local room, x, n = (p.room or 0), W - M, i
+        while room > px(150) and #p.things > 0 and n < i + 2 do
+            local d, size = doodles[(n * 5 + 1) % #doodles + 1], math.min(px(150), p.high - px(60))
+            local dw = Scene.stand(self.bb, d, x - px(76), floor + px(3), size, 0x44, 255)
+            x, room, n = x - dw - px(60), room - dw - px(120), n + 1
+        end
+        -- The plank, drawn by hand.
+        self:rect(0, floor, W, PLANK, self.MIST)
+        Scene.stroke(self.bb, { { -5, floor + px(2) }, { W * 0.35, floor + px(1) }, { W * 0.7, floor + px(3) }, { W + 5, floor + px(1) } }, px(4), 0x33, i, px(1.2))
+        Scene.stroke(self.bb, { { -5, floor + PLANK }, { W * 0.5, floor + PLANK + px(1) }, { W + 5, floor + PLANK - px(1) } }, px(4), 0x33, i + 9, px(1.2))
+        Scene.stroke(self.bb, { { W * (0.15 + i % 3 * 0.2), floor + PLANK * 0.55 }, { W * (0.32 + i % 3 * 0.2), floor + PLANK * 0.5 } }, px(2), 0xAA, i + 3, px(1))
+        y = y + need + px(14)
+        last = i
+    end
+    if last < #self.planks or self.from > 1 then
+        local more = last < #self.planks
+        self:text(more and _("More shelves") or _("Back to the first shelf"), W / 2, bottom - px(8), 34, { align = "center", color = self.GREY })
+        self:hit(W / 4, bottom - px(56), W / 2, px(62), "turn", more and last + 1 or 1)
+        self.forth, self.pages = more and last + 1 or nil, self.pages or {}
+    else self.forth = nil end
+    self.app:fill(missing)
+end
+
+function Shelves:back() self.app:go("shelves") end
+function Shelves:swiped(way)
+    if (way == "north" or way == "west") and self.forth then self.before = { self.from, self.before }; self.from = self.forth; self:refresh()
+    elseif way == "south" or way == "east" then
+        if self.from > 1 then self.from = self.before and self.before[1] or 1; self.before = self.before and self.before[2]; self:refresh() elseif self.group then self:back() end
+    end
+end
+
+function Shelves:tapped(what, t)
+    if what == "turn" then
+        if t > self.from then self.before = { self.from, self.before } else self.before = nil end
+        self.from = t
+        self:refresh()
+    elseif t.set and self.lib.manga then
+        for _i, s in ipairs(self.lib.manga) do if s == t.set then
+            if #s.items == 1 then self.app:look(s.items[1]) else self.app:go("series", { series = s }) end
+            return
+        end end
+        self.app:go("shelves", { group = t.set })
+    else self.app:look(t.item, self) end
+end
+
+return Shelves

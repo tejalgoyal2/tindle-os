@@ -1,0 +1,95 @@
+# Your own Tindle OS website
+
+The website is optional. It lets you send books, manga and articles to your Kindle, add to-dos from a computer or phone, and send new versions of Tindle OS over Wi-Fi. You run your own copy, with your own password and your own data.
+
+## What you need
+
+- A free Cloudflare account.
+- Node 22 or newer.
+- This project on your computer.
+- Tindle OS on your Kindle (see [README.md](README.md)).
+
+## Put it online
+
+```sh
+cd website
+npm install
+npx wrangler login
+npm run deploy
+npx wrangler secret put PASSWORD
+```
+
+- `npm run deploy` packs the Kindle app into the site, checks it and publishes it.
+- Then choose a password of 12 characters or more. Until there is one, nobody can sign in.
+- When the deploy finishes, Wrangler prints the address of your site.
+
+The site is meant to stay within Cloudflare's free plan, where going over a limit makes things fail instead of costing money.
+
+## Use your own domain
+
+1. Copy `website/wrangler.jsonc` to `website/wrangler.mine.jsonc`. Git ignores this file, and `npm run deploy` uses it when it exists.
+2. Add your domain to it:
+
+   ```jsonc
+   "routes": [{ "pattern": "tindle.example.com", "custom_domain": true }],
+   ```
+
+3. Keep the same `name`. A new name is a new Worker, and its data starts empty.
+4. Run `npm run deploy`.
+
+## Connect the Kindle
+
+1. On your website, open Settings and choose **Connect a Kindle**. It shows a code.
+2. On the Kindle, open **More**, then **Your website**.
+3. Type your site's address (replace the one already filled in) and the code.
+
+After that, tap **Sync** under **More** to swap changes, fetch books and get anything new. The Kindle also does this by itself, at most once a day, when you open or wake it. It turns Wi-Fi on for that and off again afterwards. Below 15% battery it waits, unless it is charging.
+
+## Updates
+
+The Kindle app travels inside your website. To send a new version, get the newer code (or change it yourself) and run `npm run deploy` in `website`. The Kindle offers it at the next Sync. It checks every file before changing over, and if the new version can't start, the one before it comes back. The reason shows up on the website under Settings.
+
+Each version has a number, and the Kindle only takes one that is higher than its own.
+
+Updates never change `main.lua`, the small starter file. A change there has to be copied over USB.
+
+## Privacy
+
+- Everything behind `/api/` needs your password or your Kindle's key.
+- Plain http is redirected to https.
+- The Kindle checks the website's certificate itself.
+- Only a connected Kindle can fetch the Kindle app from your site.
+- Cloudflare stores your data and could technically read it.
+
+## Run it on your computer
+
+Put a line `PASSWORD=` followed by 12 characters or more in `website/.dev.vars`, then:
+
+```sh
+cd website
+npm run dev
+```
+
+The site is at http://localhost:8788.
+
+To change the password of your online site, run `npx wrangler secret put PASSWORD` again.
+
+## Notes for working on the code
+
+- `tindle.koplugin/main.lua` is the starter. Keep it small, because updates never touch it. Everything else is in `app/`.
+- Nothing here may take KOReader down. Timers go through `app/safe.lua`, pages are guarded in `app/page.lua`, and `app/guard.lua` catches errors in KOReader itself, brings Tindle OS back when nothing is left on screen, and restarts after a storm of errors.
+- Test the Kindle app with `dev/ko.sh test` (see the README). `pack.mjs` gives a changed app the next number and refuses code that has not passed, unless you say `anyway`.
+- `dev/monkey.sh SECONDS HOME [HOW MANY]` lets robots tap, swipe, sleep, wake and open books at random in copies of a test home. Run it before a big release.
+- Never write temporary files into KOReader's `cache` folder. It keeps a list of what is there and fails when a file disappears.
+- `website/src` is one Cloudflare Worker and one Durable Object that stores everything. No R2, no D1, no outside libraries.
+- `website/public/rules.js` and `names.js` follow the same rules as `app/store.lua` and `app/library.lua`. Change both sides together.
+- The hills come from the Kindle's own Lua everywhere. `kindle.mjs` translates it, `public/kindle/` runs it (`koreader.js` stands in for KOReader), and `public/valley.js` puts the colour in. `website/test/hills.json` holds both sides to the same lines.
+- A look is a folder in `looks/` with a `look.lua` and its drawings, and a line in `looks/looks.json`. `sea` is the shortest one to copy.
+- `website/version.json` holds the version number and which code last passed `dev/ko.sh test`.
+- Drawings are in `app/art`, words and sounds in `app/data`. `pack.mjs` copies both to the website. `dev/noise.mjs` makes the grain.
+- Records have a letter: t things, m marks, e events, h highlights, w words, r reading days, b books, s settings. The newest change wins.
+- The guide is `website/public/guide.html`. Change it when a feature changes.
+
+## Keep the jailbreak safe
+
+Never update the Kindle's firmware, and never tap **Restore** under Rename OTA Binaries in KUAL. Updating KOReader is fine.

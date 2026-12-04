@@ -1,0 +1,46 @@
+// Your own Kindle, copied onto the page: the same month, books and habits, from what the website
+// knows. It's a copy to look at and try things on; nothing you tap in it is saved.
+import { Table, bytes, md5, toLua } from "./lua.js";
+import { demo } from "./demo.js";
+
+const ROOT = "/mnt/us/documents/Tindle/", SHELF = { books: "Books", manga: "Manga", articles: "Articles" };
+const KINDS = { t: "things", m: "marks", e: "events", h: "highlights", w: "words", r: "reading", s: "settings" };
+export const SAMPLE = ROOT + "Books/Alice in Wonderland.epub";
+const table = (o) => new Table(null, [["all", toLua(o)]]);
+const from = (map) => Object.fromEntries([...map].map(([k, v]) => [k, { ...v }]));
+
+// KOReader's own names for how a page looks.
+export const readerOf = (r = {}) => [["copt_font_size", r.size ?? 22], ["copt_line_spacing", r.lines ?? 100], ["copt_h_page_margins", new Table([r.margins ?? 10, r.margins ?? 10])], ["reader_footer_mode", r.footer === false ? 0 : 1], ["vocabulary_builder", new Table(null, [["enabled", r.words === true]])], ["auto_suspend_timeout_seconds", 900]];
+
+async function pictures(wanted) {
+  const got = new Map();
+  await Promise.all([...wanted].map(async ([id, url]) => { const img = new Image(); img.src = url; try { await img.decode(); got.set(id, img); } catch {} }));
+  return got;
+}
+
+export async function mirror({ book, about }) {
+  const files = {}, books = {}, names = new Map(), wanted = new Map(), drawn = new Set(about.covers ?? []), sets = new Set(), sample = demo();
+  let last;
+  for (const [old, b] of [...book.b].sort(([, a], [, c]) => (c.on ?? 0) - (a.on ?? 0) || (a.number ?? 0) - (c.number ?? 0))) {
+    if (b.gone || !b.name) continue;
+    // The website doesn't know the whole path, so every file gets one here, and its id is made from that.
+    const relative = `${SHELF[b.shelf] ?? "Books"}/${b.series ? b.series + "/" : ""}${b.name}`, path = bytes(ROOT + relative), id = md5(bytes(relative)).slice(0, 16), set = b.shelf === "manga" ? b.series ?? b.title : null;
+    if (files[path]) continue;
+    files[path] = { data: "", size: 1e6, at: 1 }; books[id] = { ...b }; names.set(path, b);
+    if (old === about.device?.reading) last = path;
+    if (drawn.has(old) && wanted.size < 30 && (set ? !sets.has(set) || old === about.device?.reading : true)) { wanted.set(id, "/api/covers/" + old); if (set) sets.add(set); }
+  }
+  for (const p of about.pictures ?? []) { files["/koreader/tindle/walls/" + p.id] = { data: "", size: 1, at: 1 }; wanted.set(p.id, "/api/pictures/" + p.id); }
+  const got = await pictures(wanted);
+  for (const id of got.keys()) if (books[id]) files["/koreader/tindle/covers/" + id] = { data: "", size: 1, at: 1 };
+  const settings = Object.fromEntries(Object.entries(KINDS).map(([k, name]) => [`tindle-${name}.lua`, table(from(book[k]))]));
+  Object.assign(settings, {
+    "tindle-books.lua": table(books), "tindle.lua": new Table(null, [["shown_way_home", true], ["sleep_screen", true]]),
+    reader: new Table(null, [["home_dir", "/mnt/us/documents"], ...(last ? [["lastfile", last]] : []), ...readerOf(book.s.get("reading"))]),
+  });
+  return {
+    settings, files, site: location.host, synced: Math.floor((about.kindle?.seen ?? Date.now()) / 1000), sync: () => [],
+    book: (file) => { const b = names.get(bytes(file)); return b ? { title: b.title ?? b.name, by: b.author, text: ["This is a copy of your Kindle, so the book itself stays over there. Everything around it works, though."] } : sample.book(SAMPLE); },
+    covers(id, { pad }) { const img = got.get(id); if (!img) return null; const c = pad(img.naturalWidth, img.naturalHeight); c.drawImage(img, 0, 0); return c; },
+  };
+}

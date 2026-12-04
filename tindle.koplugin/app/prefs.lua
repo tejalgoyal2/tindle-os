@@ -1,0 +1,105 @@
+-- How you like to read and sleep. The website and the Kindle show the same choices; this puts
+-- them where KOReader looks for them, and tells the website when they were changed here.
+local UIManager = require("ui/uimanager")
+local Store = require("tindle/store")
+
+local function plain(key, otherwise)
+    return { get = function() return G_reader_settings:readSetting(key) or otherwise end, set = function(v) G_reader_settings:saveSetting(key, v) end }
+end
+
+local FIELDS = {
+    reading = {
+        size = plain("copt_font_size", 22),
+        lines = plain("copt_line_spacing", 100),
+        margins = {
+            get = function() local m = G_reader_settings:readSetting("copt_h_page_margins"); return type(m) == "table" and m[1] or 10 end,
+            set = function(v) G_reader_settings:saveSetting("copt_h_page_margins", { v, v }) end,
+        },
+        footer = {
+            get = function() return (G_reader_settings:readSetting("reader_footer_mode") or 1) ~= 0 end,
+            set = function(v) G_reader_settings:saveSetting("reader_footer_mode", v and 1 or 0) end,
+        },
+        clean = { get = function() return (UIManager:getRefreshRate()) end, set = function(v) UIManager:setRefreshRate(v, v) end },
+        words = {
+            get = function() return (G_reader_settings:readSetting("vocabulary_builder") or {}).enabled == true end,
+            set = function(v)
+                local s = G_reader_settings:readSetting("vocabulary_builder") or {}
+                s.enabled, s.with_context = v, true
+                G_reader_settings:saveSetting("vocabulary_builder", s)
+            end,
+        },
+    },
+    sleep = {
+        after = {
+            get = plain("auto_suspend_timeout_seconds", 900).get,
+            set = function(v, app)
+                G_reader_settings:saveSetting("auto_suspend_timeout_seconds", v)
+                local timer = app and app.ui.autosuspend
+                if timer then timer.auto_suspend_timeout_seconds = v; timer:_unschedule(); timer:_start() end
+            end,
+        },
+        own = {
+            get = function() return not Store.file:isFalse("sleep_screen") end,
+            set = function(v) local Sleep = require("tindle/sleep"); if v then Sleep.turnOn(); Sleep.prepare(true) else Sleep.turnOff() end end,
+        },
+    },
+}
+local Prefs = {}
+
+function Prefs.get(kind, name) return FIELDS[kind][name].get() end
+
+-- What the website and we last agreed on, by date. A choice that came in while an older version was
+-- running, or just before the battery died, is still waiting to be made so.
+local function agreed(kind, at)
+    local dates = Store.file:readSetting("agreed") or {}
+    if at then dates[kind] = at; Store.keep("agreed", dates) end
+    return dates[kind]
+end
+local function news(kind) local at = (Store.settings[kind] or {}).at; return at and at ~= agreed(kind) and at end
+
+local function copy(kind) local new = {}; for k, v in pairs(Store.settings[kind] or {}) do new[k] = v end return new end
+function Prefs.share(kind, name, value)
+    local new = copy(kind)
+    new[name] = value
+    Store.put("s", kind, new)
+    if FIELDS[kind] then agreed(kind, new.at) end
+    Store.save()
+end
+function Prefs.set(kind, name, value, app)
+    FIELDS[kind][name].set(value, app)
+    Prefs.share(kind, name, value)
+end
+
+-- Something came from the website: make it so. Anything that isn't what it should be is left alone.
+function Prefs.apply(app)
+    for kind, fields in pairs(FIELDS) do
+        local at = news(kind)
+        if at then
+            local did
+            for name, f in pairs(fields) do
+                local want, have = Store.settings[kind][name], f.get()
+                if want ~= nil and want ~= have and type(want) == type(have) and (type(want) ~= "number" or want > 0 and want <= 86400) then f.set(want, app); did = true end
+            end
+            if did then G_reader_settings:flush() end -- a dead battery mustn't undo it
+            agreed(kind, at)
+        end
+    end
+end
+
+-- Before a sync: whatever was changed here, also in KOReader's own menus, goes along. A choice the
+-- website hasn't heard of yet keeps the old date, so it never beats one just made over there.
+function Prefs.tell(app)
+    Prefs.apply(app)
+    for kind, fields in pairs(FIELDS) do
+        local new, extra, changed = copy(kind), false, false
+        for name, f in pairs(fields) do
+            local have = f.get()
+            if new[name] == nil then new[name], extra = have, true elseif new[name] ~= have then new[name], changed = have, true end
+        end
+        if changed then Store.put("s", kind, new) elseif extra then Store.put("s", kind, new, new.at or 1) end
+        if changed or extra then agreed(kind, new.at) end
+    end
+    Store.save()
+end
+
+return Prefs

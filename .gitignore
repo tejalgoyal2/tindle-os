@@ -1,0 +1,14 @@
+node_modules/
+.wrangler/
+.dev.vars
+.DS_Store
+*.log
+.claude/
+tindle-handoff/
+website/build/
+website/wrangler.mine.jsonc
+website/public/try.*
+# made by website/pack.mjs
+website/public/kindle/tindle.js
+website/public/art/
+website/public/data/

@@ -1,0 +1,93 @@
+# Tindle OS
+
+Tindle OS is a home for a jailbroken Kindle: your month, your books, your habits and a few small things to do, all in 16 greys. It runs as a KOReader plugin, and you can add your own private website that syncs with it.
+
+![The homepage: six looks for the month, and a Kindle you can tap](docs/tindle.png)
+
+## Try it
+
+Open [tindle.tgoyal.me](https://tindle.tgoyal.me) and use the whole system in your browser. It runs the Kindle's own code, translated for the web.
+
+## What it does
+
+- **Today:** the month as a valley, with your to-dos and habits.
+- **Library:** your books drawn as a bookcase. Manga stand as boxes, and articles you send arrive as little books.
+- **In a book:** its own menu for jumping around, changing the text and setting the light.
+- **Habits:** a year of small squares. Some habits, like reading, tick themselves.
+- **Words:** 126 everyday words with how to say them, and 23 sound lessons.
+- **Sudoku:** puzzles made on the Kindle, hints that explain themselves, and a puzzle for each day.
+- **System:** a battery estimate, memory and storage.
+- **Looks:** two on the Kindle and four more on the website, sleep screens that never show your to-dos, and a desk clock.
+- **Updates over Wi-Fi:** if a new version can't start, the last one that worked comes back.
+
+## What you need
+
+- A jailbroken Kindle with [KOReader](https://github.com/koreader/koreader) installed.
+- Tindle OS was made and tested for a Paperwhite with a 1272 x 1696 screen. Other screens should scale, but they are untested.
+
+## Install
+
+1. Download `tindle-os-<version>.zip` from this repository's Releases page and unzip it.
+2. Connect the Kindle to your computer by USB.
+3. Copy the `tindle.koplugin` folder into `koreader/plugins/` on the Kindle.
+4. Eject the Kindle.
+5. Start KOReader. Tindle OS opens by itself.
+
+If KOReader will not start, delete `koreader/plugins/tindle.koplugin` over USB and look at `koreader/crash.log`.
+
+## Your own website (optional)
+
+Tindle OS works without a website. With one, you can change how everything looks next to a live copy of your Kindle, send books and articles, add to-dos from a computer or phone, and get new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
+
+## How it's built
+
+| Folder | What is in it |
+|---|---|
+| `tindle.koplugin/` | The Kindle app, in Lua. `main.lua` starts it and everything else is in `app/`. |
+| `website/src/` | The server: one Cloudflare Worker and one Durable Object with SQLite. |
+| `website/public/` | The web pages. |
+| `website/lua.mjs`, `website/kindle.mjs` | The translator that turns the Kindle's Lua into JavaScript for the browser. |
+| `website/pack.mjs` | Packs the Kindle app into the Worker and gives it a version number. |
+| `looks/` | Extra calendar looks. One travels to the Kindle only when you choose it. |
+| `dev/` | Tools for running and testing without a Kindle. |
+
+Nothing here uses outside libraries. Wrangler, Cloudflare's command line tool, is its only development dependency.
+
+## Developing
+
+Website (Node 22 or newer):
+
+```sh
+cd website
+npm install
+node pack.mjs
+npm run check
+```
+
+`npm test` also checks the server, on a local copy of the site. For that, first put a line `PASSWORD=` followed by 12 characters or more in `website/.dev.vars`, then run `npm run dev` in another terminal.
+
+Kindle app, in real KOReader inside Docker:
+
+```sh
+docker build -t tindle-ko dev
+KO_DIR=/path/to/unpacked/koreader KO_OUT=/path/to/work/folder dev/ko.sh up
+KO_OUT=/path/to/work/folder dev/ko.sh test
+```
+
+`KO_DIR` is an unpacked KOReader for Linux. The top of `dev/ko.sh` lists the other commands. `dev/monkey.sh` lets robots tap at random to shake out crashes.
+
+## Safety
+
+- Jailbreaking a Kindle is your own responsibility.
+- Never update the Kindle's firmware.
+- Never tap **Restore** under Rename OTA Binaries in KUAL.
+
+Either of the last two can lock you out of the jailbreak. Updating KOReader is fine.
+
+## Licence and credits
+
+Tindle OS is licensed under [AGPL-3.0](LICENSE), because it is a plugin for KOReader, which is AGPL-3.0.
+
+The fonts are Kaisei Tokumin and Zen Kaku Gothic New, both under the SIL Open Font License. Their licences are in `tindle.koplugin/app/fonts/`. The books shown in the demo are out of copyright.
+
+Kindle is a trademark of Amazon. This project has nothing to do with Amazon or the KOReader team.

@@ -1,0 +1,19 @@
+{
+  "name": "tindle",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // Your own domain: copy this file to wrangler.mine.jsonc (git leaves that one alone), add
+  //   "routes": [{ "pattern": "tindle.example.com", "custom_domain": true }], "workers_dev": false
+  // there, and `npm run deploy` uses it.
+  "workers_dev": true,
+  "preview_urls": false,
+  // Only the front door, the private side and the release question need the Worker. Everything else is a plain file.
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/", "/my", "/api/*", "/release"] },
+  // The Kindle app travels inside the Worker, so only a connected Kindle can fetch it.
+  "rules": [{ "type": "Data", "globs": ["**/*.pack"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }],
+  // Where the homepage looks for something to download.
+  "vars": { "REPO": "tejalgoyal2/tindle-os" }
+  // The password is a secret, set with: npx wrangler secret put PASSWORD
+}
