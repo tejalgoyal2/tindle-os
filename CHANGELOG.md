@@ -18,3 +18,4 @@ First release.
 - An optional private website that syncs with the Kindle.
 - A public homepage with a Kindle anyone can use. It runs the real thing's own code.
 - Tapping twice while a book opens no longer opens Home on top of it.
+- KOReader's "Import embedded annotations" no longer ends the program in manga.

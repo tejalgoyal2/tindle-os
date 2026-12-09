@@ -67,7 +67,15 @@ do
     UI.broadcastEvent = function() end
     UI._checkTasks = function() while queue2[1] do table.remove(queue2, 1)() end return 7, 100 end
     package.loaded["tindle/on"].guarded = nil
+    local reads = 0
+    local Pdf = { getEmbeddedAnnotations = function() reads = reads + 1 return { "one" } end }
+    package.loaded["document/pdfdocument"] = Pdf
     dofile("/ko/tested/app/guard.lua").install()
+    -- KOReader itself crashes when manga is searched for a PDF's annotations.
+    util.writeToFile("%PDF-1.7 and so on", dir .. "/real.pdf"); util.writeToFile("PK a zip", dir .. "/manga.cbz"); util.writeToFile("PK a zip", dir .. "/not.pdf")
+    is(Pdf.getEmbeddedAnnotations({ file = dir .. "/manga.cbz" }), nil, "manga has no annotations to import"); is(Pdf.getEmbeddedAnnotations({ file = dir .. "/not.pdf" }), nil, "nor has a zip called pdf")
+    is(Pdf.getEmbeddedAnnotations({ file = dir .. "/gone.pdf" }), nil, "nor a file that's gone"); is(reads, 0, "and KOReader never looks")
+    is(#Pdf.getEmbeddedAnnotations({ file = dir .. "/real.pdf" }), 1, "a real PDF still works")
     is(UI:sendEvent("good"), "fine", "what works is left alone"); is(UI:sendEvent("bad"), nil, "what doesn't is skipped")
     local ran = 0
     queue2 = { function() ran = ran + 1 end, function() error("timer") end, function() ran = ran + 1 end }
@@ -84,6 +92,11 @@ do
     is(UI:_gated_quit(), false, "it never came"); is(home, 1, "so home it is"); home = 0
     package.loaded["tindle/on"].opening = nil
     is(UI:_gated_quit(), false, "nothing on screen isn't the end"); is(home, 1, "it goes home")
+    -- A new version without a restart: the old net stays, but what the new one does better counts at once.
+    local tap, old = UI.sendEvent, UI._gated_quit
+    dofile("/ko/tested/app/guard.lua").install(); UI:unsetRunForeverMode()
+    is(UI.sendEvent, tap, "the net isn't put down twice"); is(UI._gated_quit ~= old, true, "going home is the new version's")
+    reads = 0; Pdf.getEmbeddedAnnotations({ file = dir .. "/real.pdf" }); is(reads, 1, "and nothing piles up")
     UI:broadcastEvent({ handler = "onExit" }); UI:_gated_quit(); is(quits, 1, "but leaving on purpose still works")
     for _ = 1, 20 do UI:sendEvent("bad") end
     is(restarts, 1, "too many in a minute: start over, once")

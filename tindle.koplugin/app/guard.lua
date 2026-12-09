@@ -9,7 +9,43 @@ local on = require("tindle/on")
 
 local Guard = { MOST = 12, WITHIN = 60 }
 
+-- What a new version may do better. The nets below stay in place when versions change over without a
+-- restart, so these are put down again by each version. They replace; they never pile up.
+function Guard.renew()
+    -- KOReader offers "Import embedded annotations" for manga too, and reads it as if it were a PDF.
+    -- That ends the program inside its C library, where no net reaches. Only a PDF can have any.
+    local Pdf = require("document/pdfdocument")
+    on.import = on.import or Pdf.getEmbeddedAnnotations
+    Pdf.getEmbeddedAnnotations = function(self)
+        local file = tostring(self.file):lower():match("%.pdf$") and io.open(self.file, "rb")
+        local start = file and file:read(1024) or ""
+        if file then file:close() end
+        if start:find("%PDF-", 1, true) then return on.import(self) end
+    end
+    -- KOReader quits as soon as nothing is on screen, whatever the reason: a damaged book is enough.
+    -- Unless somebody really asked to leave, put the way home back up instead.
+    local again, looking = {}, false
+    local function empty()
+        local now = os.time()
+        -- A book is on its way and a second tap took its "Opening" note down. Going home now would have
+        -- two things open at once, so wait for it, and look again in case it never comes.
+        if on.opening and not on.leaving and now - on.opening >= 0 and now - on.opening < 6 then
+            if not looking then looking = true; UIManager:scheduleIn(1, function() looking = false end) end
+            return false
+        end
+        again[#again + 1] = now
+        while again[1] and now - again[1] > 20 do table.remove(again, 1) end
+        if on.leaving or #again > 3 then return UIManager:quit(nil, true) end
+        logger.warn("Tindle: nothing left on screen, going home")
+        require("apps/filemanager/filemanager"):showFiles()
+        return false
+    end
+    UIManager.unsetRunForeverMode = function(self) self._gated_quit = empty end
+    if UIManager._gated_quit then UIManager._gated_quit = empty end
+end
+
 function Guard.install()
+    if not Guard.fresh then Guard.fresh = true; Guard.renew() end
     if on.guarded then return end
     on.guarded = true
     local falls = {}
@@ -35,31 +71,12 @@ function Guard.install()
             end
         end
     end
-    -- KOReader quits as soon as nothing is on screen, whatever the reason: a damaged book is enough.
-    -- Unless somebody really asked to leave, put the way home back up instead.
+    -- Somebody really asked to leave: Guard.renew has to know.
     local cast, leaving = UIManager.broadcastEvent, { onExit = true, onRestart = true, onPowerOff = true, onReboot = true, onClose = true }
     UIManager.broadcastEvent = function(self, event, ...)
         if event and leaving[event.handler] then on.leaving = true end
         return cast(self, event, ...)
     end
-    local again, looking = {}, false
-    local function empty()
-        local now = os.time()
-        -- A book is on its way and a second tap took its "Opening" note down. Going home now would have
-        -- two things open at once, so wait for it, and look again in case it never comes.
-        if on.opening and not on.leaving and now - on.opening >= 0 and now - on.opening < 6 then
-            if not looking then looking = true; UIManager:scheduleIn(1, function() looking = false end) end
-            return false
-        end
-        again[#again + 1] = now
-        while again[1] and now - again[1] > 20 do table.remove(again, 1) end
-        if on.leaving or #again > 3 then return UIManager:quit(nil, true) end
-        logger.warn("Tindle: nothing left on screen, going home")
-        require("apps/filemanager/filemanager"):showFiles()
-        return false
-    end
-    UIManager.unsetRunForeverMode = function(self) self._gated_quit = empty end
-    if UIManager._gated_quit then UIManager._gated_quit = empty end
     -- Timers: the one that failed is already gone, so carry on with the others. The loop above has
     -- to be told when to wake up next, or it would wait for ever.
     local real, time = UIManager._checkTasks, require("ui/time")
