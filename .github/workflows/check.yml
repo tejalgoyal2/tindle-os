@@ -19,7 +19,7 @@ jobs:
       - name: Install, pack and check
         working-directory: website
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq libxml2-utils
+          sudo apt-get update -q && sudo apt-get install -yq libxml2-utils pngcheck
           npm ci
           node pack.mjs
           npm run check

@@ -101,5 +101,6 @@ const raw = inflateSync(file4.slice(at + 4, at + 4 + new DataView(file4.buffer).
 assert.equal(raw.length, (33 + 1) * h, "four bits a pixel");
 assert.equal(raw[1 + 5] >> 4, greys[10], "pixels where they belong");
 writeFileSync(join(dir, "g.png"), file4);
-assert.match(execFileSync("sips", ["-g", "pixelWidth", join(dir, "g.png")], { encoding: "utf8" }), /pixelWidth: 65/, "a PNG other programs can read");
+const [look, ...how] = process.platform === "darwin" ? ["sips", "-g", "pixelWidth"] : ["pngcheck"];
+assert.match(execFileSync(look, [...how, join(dir, "g.png")], { encoding: "utf8" }), /pixelWidth: 65|OK: .*\(65x40/, "a PNG other programs can read");
 console.log("parts good");
