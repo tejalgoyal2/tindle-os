@@ -22,6 +22,22 @@ function Guard.renew()
         if file then file:close() end
         if start:find("%PDF-", 1, true) then return on.import(self) end
     end
+    -- Holding a panel of manga shows it large, but the viewer only borrows that picture from the page
+    -- cache. Once the cache lets go of it, the next repaint reads memory that's gone, and that is the end
+    -- of KOReader. So the viewer gets a copy of its own, and releases it when it closes.
+    local Doc = require("document/document")
+    on.part = on.part or Doc.drawPagePart
+    Doc.drawPagePart = function(...)
+        local bb, turned = on.part(...)
+        if not bb then return bb, turned end
+        local own, Viewer = bb:copy(), require("ui/widget/imageviewer")
+        on.view = on.view or Viewer.init
+        Viewer.init = function(self, ...)
+            if rawequal(self.image, own) then self.image_disposable = true; own = nil end
+            return on.view(self, ...)
+        end
+        return own, turned
+    end
     -- KOReader quits as soon as nothing is on screen, whatever the reason: a damaged book is enough.
     -- Unless somebody really asked to leave, put the way home back up instead.
     local again, looking = {}, false

@@ -70,12 +70,21 @@ do
     local reads = 0
     local Pdf = { getEmbeddedAnnotations = function() reads = reads + 1 return { "one" } end }
     package.loaded["document/pdfdocument"] = Pdf
+    local cached = { copy = function() return "its own" end }
+    local Doc = { drawPagePart = function() return cached, true end }
+    package.loaded["document/document"] = Doc
+    local Viewer = { init = function() end }
+    package.loaded["ui/widget/imageviewer"] = Viewer
     dofile("/ko/tested/app/guard.lua").install()
     -- KOReader itself crashes when manga is searched for a PDF's annotations.
     util.writeToFile("%PDF-1.7 and so on", dir .. "/real.pdf"); util.writeToFile("PK a zip", dir .. "/manga.cbz"); util.writeToFile("PK a zip", dir .. "/not.pdf")
     is(Pdf.getEmbeddedAnnotations({ file = dir .. "/manga.cbz" }), nil, "manga has no annotations to import"); is(Pdf.getEmbeddedAnnotations({ file = dir .. "/not.pdf" }), nil, "nor has a zip called pdf")
     is(Pdf.getEmbeddedAnnotations({ file = dir .. "/gone.pdf" }), nil, "nor a file that's gone"); is(reads, 0, "and KOReader never looks")
     is(#Pdf.getEmbeddedAnnotations({ file = dir .. "/real.pdf" }), 1, "a real PDF still works")
+    local part, turned = Doc:drawPagePart()
+    is(part, "its own", "a zoomed panel isn't borrowed from the cache"); is(turned, true, "and is still turned the right way")
+    local one, other = { image = part, image_disposable = false }, { image = "a cover", image_disposable = false }
+    Viewer.init(other); Viewer.init(one); is(one.image_disposable, true, "its viewer releases it"); is(other.image_disposable, false, "and other pictures are left alone")
     is(UI:sendEvent("good"), "fine", "what works is left alone"); is(UI:sendEvent("bad"), nil, "what doesn't is skipped")
     local ran = 0
     queue2 = { function() ran = ran + 1 end, function() error("timer") end, function() ran = ran + 1 end }

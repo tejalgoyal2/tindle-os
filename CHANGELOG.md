@@ -19,3 +19,4 @@ First release.
 - A public homepage with a Kindle anyone can use. It runs the real thing's own code.
 - Tapping twice while a book opens no longer opens Home on top of it.
 - KOReader's "Import embedded annotations" no longer ends the program in manga.
+- Zooming into a panel of manga no longer ends KOReader when the next chapter opens.
