@@ -53,6 +53,11 @@ Each version has a number, and the Kindle only takes one that is higher than its
 
 Updates never change `main.lua`, the small starter file. A change there has to be copied over USB.
 
+## Give it more of the Kindle (optional)
+
+- Tindle OS switches off the KOReader extras it doesn't need. The switch is under **More**, then **System**, and counts from KOReader's next start.
+- In KUAL, open **KOReader** and choose **Start KOReader (no framework)**. Amazon's own screens are stopped while Tindle OS runs, which frees memory, and come back when you leave. Check once that Wi-Fi, sleep and the power button still work for you. If they don't, use **Start KOReader** as before.
+
 ## Privacy
 
 - Everything behind `/api/` needs your password or your Kindle's key.

@@ -30,16 +30,19 @@ export async function mirror({ book, about }) {
     if (old === about.device?.reading) last = path;
     if (drawn.has(old) && wanted.size < 30 && (set ? !sets.has(set) || old === about.device?.reading : true)) { wanted.set(id, "/api/covers/" + old); if (set) sets.add(set); }
   }
+  // Covers you chose for a manga, kept under their own ids just as on the Kindle.
+  const fronts = new Set(Object.values(book.s.get("manga")?.fronts ?? {}).filter((id) => /^[0-9a-f]{16}$/.test(id)).slice(0, 60));
+  for (const id of fronts) wanted.set(id, "/api/covers/" + id);
   for (const p of about.pictures ?? []) { files["/koreader/tindle/walls/" + p.id] = { data: "", size: 1, at: 1 }; wanted.set(p.id, "/api/pictures/" + p.id); }
   const got = await pictures(wanted);
-  for (const id of got.keys()) if (books[id]) files["/koreader/tindle/covers/" + id] = { data: "", size: 1, at: 1 };
+  for (const id of got.keys()) if (books[id] || fronts.has(id)) files["/koreader/tindle/covers/" + id] = { data: "", size: 1, at: 1 };
   const settings = Object.fromEntries(Object.entries(KINDS).map(([k, name]) => [`tindle-${name}.lua`, table(from(book[k]))]));
   Object.assign(settings, {
     "tindle-books.lua": table(books), "tindle.lua": new Table(null, [["shown_way_home", true], ["sleep_screen", true]]),
     reader: new Table(null, [["home_dir", "/mnt/us/documents"], ...(last ? [["lastfile", last]] : []), ...readerOf(book.s.get("reading"))]),
   });
   return {
-    settings, files, site: location.host, synced: Math.floor((about.kindle?.seen ?? Date.now()) / 1000), sync: () => [],
+    settings, files, battery: about.device?.battery, site: location.host, synced: Math.floor((about.kindle?.seen ?? Date.now()) / 1000), sync: () => [],
     book: (file) => { const b = names.get(bytes(file)); return b ? { title: b.title ?? b.name, by: b.author, text: ["This is a copy of your Kindle, so the book itself stays over there. Everything around it works, though."] } : sample.book(SAMPLE); },
     covers(id, { pad }) { const img = got.get(id); if (!img) return null; const c = pad(img.naturalWidth, img.naturalHeight); c.drawImage(img, 0, 0); return c; },
   };

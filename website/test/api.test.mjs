@@ -25,11 +25,13 @@ const kindle = { authorization: "Bearer " + key };
 assert.equal((await hit("pair", "POST", { code })).status, 403, "a code works once");
 assert.equal((await hit("sync", "POST", {}, kindle)).status, 403, "the Kindle's key can't use the website's side");
 
-// The front door: the homepage for everybody, your own page once you've signed in.
-const front = await fetch(base + "/");
-const mine = await fetch(base + "/", { headers: web, redirect: "manual" });
-assert.equal(mine.status, 302); assert.equal(new URL(mine.headers.get("location"), base).pathname, "/my");
-assert.match(await (await fetch(base + "/?home", { headers: web })).text(), /<h1>Tindle OS<\/h1>/, "and a way back");
+// The front door goes to your own page, signed in or not; the homepage is one step aside.
+for (const headers of [{}, web]) {
+  const r = await fetch(base + "/", { headers, redirect: "manual" });
+  assert.equal(r.status, 302); assert.equal(new URL(r.headers.get("location"), base).pathname, "/my");
+}
+const front = await fetch(base + "/?home");
+assert.match(await (await fetch(base + "/?home", { headers: web })).text(), /<h1>Tindle OS<\/h1>/, "the homepage is still there");
 assert.equal((await fetch(base + "/guide")).status, 200); assert.equal((await fetch(base + "/release")).status, 200);
 assert.match((await fetch(base + "/my")).headers.get("x-robots-tag") ?? "", /noindex/, "search engines stay out of the private side");
 assert.match(front.headers.get("content-security-policy"), /default-src 'none'.*frame-ancestors 'none'/, "strict page rules");
@@ -99,6 +101,57 @@ await hit("books/" + book.id, "DELETE", undefined, web);
 await hit("sync", "POST", { changes: [{ key: "t:" + id, at: t + 5, data: { id, text: "from web", kind: "todo", day: "2026-12-25", at: t + 5, gone: "2026-12-25" } }] }, web);
 await hit("kindle", "DELETE", undefined, web);
 assert.equal((await hit("kindle/sync", "POST", {}, kindle)).status, 401, "a cancelled Kindle is locked out");
+// What the Kindle says about itself: kept when it makes sense, dropped when it doesn't.
+const pairKindle = async () => ({ authorization: "Bearer " + (await (await hit("pair", "POST", { code: (await (await hit("code", "POST", {}, web)).json()).code })).json()).key });
+const second = await pairKindle(), site_ = async () => (await hit("sync", "POST", { since: 1e12 }, web)).json();
+assert.equal((await site_()).device, null, "a newly connected Kindle starts blank");
+const good = { w: 1272, h: 1696, battery: 0, charging: false, days: 12.6, hours: 38, free: 2.4e10, size: 2.7e10, memory: 7e7, ram: 5e8, ramfree: 2e8, temp: -3, light: 0, warmth: 10, night: true, up: 4000, model: "PaperWhite6", reader: "v2025.10", lean: 0, have: { books: 3, manga: 120, articles: 0 }, build: 8 };
+await hit("kindle/sync", "POST", { since: 1e12, device: good }, second);
+assert.deepEqual((await site_()).device, good, "every field, zeros included");
+await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 101, charging: "yes", days: -1, temp: 1e6, light: 11, warmth: "3", night: 1, model: "m".repeat(99), lean: -1, have: { books: "3", manga: 4, other: 1 }, password: "x", reading: "../../x", free: null } }, second);
+assert.deepEqual((await site_()).device, { model: "m".repeat(40), have: { manga: 4 } }, "out of range, the wrong kind and unknown are all dropped");
+await hit("kindle/sync", "POST", { since: 1e12, device: {} }, second);
+assert.deepEqual((await site_()).device, {}, "a Kindle that says nothing is fine");
+await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 55 } }, second);
+const power = (await site_()).power;
+await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 54 } }, second);
+assert.deepEqual((await site_()).power, power, "the battery is noted once in half an hour");
+assert.ok(power.length >= 1 && power.length <= 120 && power.every((p) => p.at > 0 && p.battery >= 0 && p.battery <= 100));
+
+// Manga covers of your own.
+const hex16 = () => Buffer.from(crypto.getRandomValues(new Uint8Array(8))).toString("hex"), one = hex16(), two = hex16();
+assert.equal((await hit("covers/" + one, "PUT", jpg)).status, 401, "strangers can't add one");
+assert.equal((await hit("covers/" + one, "PUT", jpg, second)).status, 403, "nor can the Kindle, this way");
+assert.equal((await hit("covers/" + one, "PUT", jpg, { ...web, origin: "https://evil.example" })).status, 403);
+assert.equal((await hit("covers/nope", "PUT", jpg, web)).status, 400, "the name has to be sixteen hex");
+assert.equal((await hit("covers/" + one, "PUT", new TextEncoder().encode("<script>"), web)).status, 400, "a cover has to be a picture");
+assert.equal((await hit("covers/" + one, "PUT", new Uint8Array(7e5).fill(255, 0, 3).fill(216, 1, 2), web)).status, 400, "and not too big");
+for (const id of [one, two]) assert.equal((await hit("covers/" + id, "PUT", jpg, web)).status, 200);
+assert.equal((await (await hit("covers/" + one, "GET", undefined, web)).arrayBuffer()).byteLength, 7);
+assert.equal((await (await hit("kindle/covers/" + one, "GET", undefined, second)).arrayBuffer()).byteLength, 7, "the Kindle can fetch it");
+assert.equal((await hit("covers/" + one)).status, 401); assert.equal((await hit("kindle/covers/" + one)).status, 401);
+assert.equal((await hit("kindle/covers/" + one, "GET", undefined, web)).status, 404, "the Kindle's way is the Kindle's");
+assert.equal((await hit("covers/" + one, "GET", undefined, second)).status, 403);
+const manga = (fronts, at) => hit("sync", "POST", { since: 1e12, changes: [{ key: "s:manga", at, data: { style: "cover", fronts, at } }] }, web);
+const now = Math.floor(Date.now() / 1000);
+await manga({ "Paper Harbour": one, "Night Post": two }, now);
+await manga({ "Night Post": two }, now + 1);
+assert.equal((await hit("covers/" + one, "GET", undefined, web)).status, 404, "a picture no series uses goes");
+assert.equal((await hit("covers/" + two, "GET", undefined, web)).status, 200, "the others stay");
+await manga({}, now - 100);
+assert.equal((await hit("covers/" + two, "GET", undefined, web)).status, 200, "an older change takes nothing with it");
+await manga({}, now + 2);
+assert.equal((await hit("covers/" + two, "GET", undefined, web)).status, 404);
+let kept = 0, last;
+for (; kept < 70; kept++) { last = hex16(); const r = await hit("covers/" + last, "PUT", jpg, web); if (r.status !== 200) break; }
+assert.ok(kept === 70, "ones never chosen make room for new ones");
+const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => ["s" + i, hex16()]));
+for (const id of Object.values(many)) await hit("covers/" + id, "PUT", jpg, web);
+await manga(many, now + 3);
+for (const id of Object.values(many)) await hit("covers/" + id, "PUT", jpg, web);
+assert.equal((await hit("covers/" + hex16(), "PUT", jpg, web)).status, 507, "sixty of your own is the most");
+await manga({}, now + 4);
+await hit("kindle", "DELETE", undefined, web);
 // Calendar link and article, served from here.
 import { createServer } from "node:http";
 const soon = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10).replace(/-/g, "");

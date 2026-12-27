@@ -9,6 +9,7 @@ local md5 = require("ffi/sha2").md5
 local Library = require("tindle/library")
 local Page = require("tindle/page")
 local Scene = require("tindle/scene")
+local Store = require("tindle/store")
 local Sync = require("tindle/sync")
 local _ = require("gettext")
 local px = Page.px
@@ -28,6 +29,7 @@ end
 
 -- Lay everything out on planks once; drawing just follows the list.
 function Shelves:setup()
+    self.manga_at = (Store.settings.manga or {}).at
     self.deep = self.group ~= nil
     self.lib = Library.scan()
     self.planks = {}
@@ -45,7 +47,18 @@ function Shelves:setup()
         local size = require("libs/libkoreader-lfs").attributes(b.file, "size") or 0
         put({ kind = "spine", item = b, name = short(b.rec.title or b.name), w = px(60 + math.min(36, size / 90000) + math.max(0, math.min(14, #short(b.rec.title or b.name) - 20))) }, px(322), nil)
     end
-    local function box(s) put({ kind = "box", set = s, name = s.name, w = px(118 + math.min(60, #s.items / 2)), gap = px(12) }, px(322), nil) end
+    local style = Library.mangaStyle()
+    local function box(s)
+        if s.items[1].shelf ~= "manga" or style == "box" then
+            put({ kind = "box", set = s, name = s.name, w = px(118 + math.min(60, #s.items / 2)), gap = px(12) }, px(322), nil)
+        elseif style == "cover" then
+            local behind = math.min(3, #s.items - 1)
+            put({ kind = "stack", set = s, name = s.name, behind = behind, w = px(195 + behind * 8), gap = px(22) }, px(322), nil)
+        else
+            local n = math.min(7, #s.items)
+            put({ kind = "run", set = s, name = s.name, n = n, w = px(70 + (n - 1) * 36 + (#s.items > n and 66 or 0)), gap = px(22) }, px(322), nil)
+        end
+    end
     local function open(label) plank = nil; self.next_label = label end
     local function each(list, label)
         if #list == 0 then return end
@@ -174,9 +187,46 @@ function Shelves:box(t, floor)
     self:text(tostring(#s.items), x + w / 2, floor - px(14), 28, { bold = true, align = "center", color = dark and self.WHITE })
 end
 
+-- A series face out: its front, with the edges of the volumes behind it.
+function Shelves:stack(t, floor)
+    local s, w, h = t.set, px(195), px(292)
+    local x, y = t.x, floor - h
+    for i = t.behind, 1, -1 do
+        local ex, ey = x + i * px(8), y + i * px(6)
+        self:rect(ex, ey, w, floor - ey, i % 2 == 1 and self.MIST or self.WHITE)
+        outline(self, ex, ey, w, floor - ey, looks(t.name).seed + i, 0x55)
+    end
+    self:cover(Library.front(s), t.name, x, y, w, h, true)
+    outline(self, x, y, w, h, looks(t.name).seed)
+    if s.done >= #s.items then Scene.stand(self.bb, "d-star", x + w - px(14), y + px(44), px(70), 0x33, 255) end
+end
+
+-- A series as a run of volumes: its name up the first, a number on each, and how many more.
+function Shelves:run(t, floor)
+    local s, l = t.set, looks(t.name)
+    local h, x = px(264 + l.tall), t.x
+    local y = floor - h
+    for i = 1, t.n do
+        local it, w = s.items[i], px(i == 1 and 70 or 34)
+        local read = (it.rec.read or 0) > 0.97
+        local tone = i == 1 and l.tone or read and 0xBB or i % 2 == 0 and 0xEE or 0xFF
+        local dark = tone < 0x99
+        self:rect(x, y, w, h, Blitbuffer.Color8(tone), 5)
+        outline(self, x, y, w, h, l.seed + i)
+        if i == 1 then
+            self:upright(t.name, x + px(4), y + px(14), w - px(8), h - px(70), 32, dark and 255 or 0x11, tone)
+            self:rect(x + px(10), y + h - px(48), w - px(20), px(3), Blitbuffer.Color8(dark and 0xDD or 0x44))
+        end
+        local label = it.label or tostring(i)
+        self:text(label, x + w / 2, floor - px(14), #label > 3 and 17 or 24, { bold = true, align = "center", width = w - px(4), color = dark and self.WHITE })
+        x = x + w + px(2)
+    end
+    if #s.items > t.n then self:text("+" .. (#s.items - t.n), x + px(32), floor - px(14), 28, { align = "center", color = self.GREY, width = px(62) }) end
+end
+
 function Shelves:front(t, floor)
     local w, h = px(200), px(300)
-    self:cover(t.item.id, t.name, t.x, floor - h, w, h, true)
+    self:cover(t.set and Library.front(t.set) or t.item.id, t.name, t.x, floor - h, w, h, true)
     outline(self, t.x, floor - h, w, h, looks(t.name).seed)
     local read = t.set and t.set.done / #t.set.items or t.item.rec.read or 0
     if read > 0.97 then Scene.stand(self.bb, "d-star", t.x + w - px(14), floor - h + px(44), px(70), 0x33, 255)
@@ -197,6 +247,7 @@ function Shelves:paper(t, floor)
 end
 
 function Shelves:compose()
+    if self.manga_at ~= (Store.settings.manga or {}).at then self:setup() end -- chosen anew on the website
     local W, M = self.W, self.M
     local land = self:header(self.group and self.group.name or _("Library"), "shelves", 71, TOP, self.group and _("Library") or nil, { low = 96, pitch = 44, tall = 0.42, melt = 44 })
     if not self.group then self:plant(land, "cabin", 0.62, 56) end
@@ -218,7 +269,13 @@ function Shelves:compose()
         for _i, t in ipairs(p.things) do
             self[t.kind](self, t, floor)
             self:hit(t.x - px(3), floor - p.high, t.w + (t.gap or px(5)), p.high + PLANK, "take", t)
-            if t.kind == "front" then missing[#missing + 1] = t.item end
+            if t.kind == "front" or t.kind == "stack" then
+                if t.set then
+                    local _id, chosen = Library.front(t.set)
+                    missing[#missing + 1] = t.set.items[1]
+                    missing[#missing + 1] = self.lib.by[chosen or ""] -- nothing when it's a picture you gave
+                else missing[#missing + 1] = t.item end
+            end
         end
         -- What's left of the shelf belongs to whoever lives here.
         local room, x, n = (p.room or 0), W - M, i

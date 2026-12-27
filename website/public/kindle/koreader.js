@@ -187,7 +187,7 @@ export function koreader(o) {
   const power = new Host({ fl_min: 0, fl_max: 24, light: 10, on: true, warm: 30 });
   const lit = () => o.light?.(power.on ? power.light / 24 : 0, power.warm / 100);
   Object.assign(power, {
-    getCapacity: () => 78, isCharging: () => false, isFrontlightOn: () => power.on, isFrontlightOff: () => !power.on, frontlightIntensity: () => power.light, frontlightWarmth: () => power.warm,
+    getCapacity: () => o.battery ?? 78, isCharging: () => false, isFrontlightOn: () => power.on, isFrontlightOff: () => !power.on, frontlightIntensity: () => power.light, frontlightWarmth: () => power.warm,
     toggleFrontlight: () => { power.on = !power.on; lit(); }, setIntensity: (_, v) => { power.light = v; lit(); }, setWarmth: (_, v) => { power.warm = v; lit(); },
   });
   const Screen = new Host({ getWidth: () => o.size?.W ?? W, getHeight: () => H, scaleBySize: (_, n) => n, bb: screen });

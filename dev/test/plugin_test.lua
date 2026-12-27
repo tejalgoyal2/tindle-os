@@ -437,6 +437,181 @@ offer({ ["link.lua"] = "return 1" }, 5); is(Sync.stage(site, 5), nil, "or a miss
 offer({ ["app.lua"] = "return 1", ["../../evil.lua"] = "x" }, 5); is(Sync.stage(site, 5), nil, "or a name that climbs out of its folder")
 offer({ ["app.lua"] = "return 1" }, 6); is(Sync.stage(site, 5), nil, "or a list for another version")
 
+-- Light and warmth in whole steps, 0 to 10
+do
+    local lit, on_ = 0, false
+    local p = { fl_min = 0, fl_max = 24, isFrontlightOn = function() return on_ end, isFrontlightOff = function() return not on_ end, toggleFrontlight = function() on_ = not on_ end,
+        setIntensity = function(_, v) lit = v end, frontlightIntensity = function() return lit end }
+    package.loaded["device"].getPowerDevice = function() return p end
+    local Light = require("tindle/light")
+    for _, max in ipairs{ 10, 12, 24, 2399 } do
+        p.fl_max = max
+        local last = 0
+        for level = 1, 10 do
+            Light.set(level)
+            is(lit > last and lit <= max, true, "level " .. level .. " of " .. max .. " is a step of its own")
+            is(Light.get(), level, "and reads back, " .. level .. " of " .. max)
+            last = lit
+        end
+        is(last, max, "ten is all of it")
+        for level = 9, 1, -1 do Light.set(level); is(Light.get(), level, "and on the way down") end
+        Light.set(0); is(on_, false, "nought is off"); is(Light.get(), 0, "and reads as nought")
+        on_, lit = true, 1; is(Light.get(), 1, "the dimmest the Kindle has is still level 1")
+    end
+    p.fl_max, lit, on_ = 24, 13, true
+    is(Light.get(), 7, "a light set elsewhere reads as the nearest level")
+end
+
+-- The real pages, with their lettering left out
+local drawn = {}
+package.loaded["device"].screen = { getWidth = function() return 1272 end, getHeight = function() return 1696 end, scaleBySize = function(_, v) return v end }
+package.loaded["ui/geometry"], package.loaded["ui/gesturerange"], package.loaded["ui/font"] = { new = function(_, t) return t end }, {}, { getFace = function() return {} end }
+package.loaded["ui/widget/container/inputcontainer"] = { extend = function(self, t) t.__index = t; t.extend = self.extend; return setmetatable(t, self) end }
+package.loaded["ui/widget/textboxwidget"] = {}
+package.loaded["ui/widget/textwidget"] = { new = function() return { getSize = function() return { w = 100, h = 30 } end, paintTo = function() end, free = function() end, getBaseline = function() return 20 end } end }
+package.loaded["ui/renderimage"].renderSVGImageFile = function() end
+package.loaded["tindle/page"], package.loaded["tindle/scene"] = nil, nil
+local Page = require("tindle/page")
+Page.text = function(_, str, _x, _y, _size, o) if not (o and o.measure) then drawn[#drawn + 1] = str end return 100 end
+Page.para = function() return 40 end
+Page.icon = function() end
+do
+    local BB = require("ffi/blitbuffer")
+    local bar = setmetatable({ bb = BB.new(1272, 200, BB.TYPE_BB8), hits = {} }, { __index = Page })
+    local function tap(at, x)
+        bar.hits = {}
+        bar:steps(100, 100, 1100, at, "light")
+        local h = Page.whatIsAt(bar, { pos = { x = x, y = 100 } })
+        return h and h.arg
+    end
+    local function block(n) bar.hits = {}; bar:steps(100, 100, 1100, 0, "light"); local h = bar.hits[n]; return h.x + h.w / 2 end
+    for n = 1, 10 do is(tap(4, block(n)), n, "a tap on block " .. n) end
+    is(tap(1, block(1)), 0, "the only filled block empties"); is(tap(2, block(1)), 1, "with more filled it's level one")
+    is(tap(4, 120), 3, "one less"); is(tap(0, 120), 0, "not below nought")
+    local plus = bar.hits[#bar.hits]; is(plus.w >= 90 and plus.h >= 100, true, "as big to hit as before")
+    is(tap(4, plus.x + plus.w / 2), 5, "one more"); is(tap(10, plus.x + plus.w / 2), 10, "not above ten")
+    for _, h in ipairs(bar.hits) do is(h.y == 100 - Page.px(50) and h.h == Page.px(100) and h.x >= 0 and h.x + h.w <= 1272, true, "all on the screen") end
+    bar.bb:free()
+end
+
+-- KOReader's extras: switched off once, and given back exactly
+do
+    local real, set = G_reader_settings, {}
+    G_reader_settings = { readSetting = function(_, k) return set[k] end, saveSetting = function(_, k, v) set[k] = v end, flush = function() end }
+    local Lean = require("tindle/lean")
+    local function same(t, want) local out = {}; for k, v in pairs(t) do out[#out + 1] = k .. "=" .. tostring(v) end table.sort(out); return table.concat(out, " ") == want end
+    set.plugins_disabled = { hello = true, gestures = true }
+    Lean.start()
+    is(Lean.count(), 30, "31 extras, one of them already off by you")
+    is(set.plugins_disabled.statistics or set.plugins_disabled.autosuspend or set.plugins_disabled.autowarmth, nil, "what Tindle needs stays")
+    Lean.set(false); is(same(set.plugins_disabled, "gestures=true hello=true"), true, "off gives back exactly what was there")
+    Lean.start(); is(Lean.count(), 0, "and it isn't done a second time")
+    Lean.set(true); Lean.set(true); is(Lean.count(), 30, "on again")
+    Lean.words(true); is(set.plugins_disabled.vocabbuilder, nil, "looked-up words bring their extra back"); is(Lean.count(), 29, "and it isn't counted")
+    set.vocabulary_builder = { enabled = true }; Lean.set(false); Lean.set(true); is(set.plugins_disabled.vocabbuilder, nil, "which stays while you keep words")
+    set.vocabulary_builder = nil; Lean.words(false); is(set.plugins_disabled.vocabbuilder, true, "and goes when you stop")
+    Lean.set(false); is(same(set.plugins_disabled, "gestures=true hello=true"), true, "the same table again")
+    Lean.words(false); is(set.plugins_disabled.vocabbuilder, nil, "switched off, it leaves everything alone")
+    set = {}; set.vocabulary_builder = { enabled = true }; Lean.start(); is(Lean.count(), 30, "a first start with words kept")
+    G_reader_settings = real
+end
+
+-- What the website hears about the Kindle, also when things are missing
+do
+    local Facts = require("tindle/facts")
+    local real = G_reader_settings
+    G_reader_settings = { readSetting = function(_, k) return k == "home_dir" and dir .. "/BUKS" or nil end, isTrue = function() return false end }
+    local device = package.loaded["device"]
+    device.getPowerDevice = function() error("no battery here") end
+    device.hasFrontlight = function() return false end
+    Library.forget()
+    local d = Facts.device()
+    is(d.battery, nil, "no battery, no number"); is(d.light, nil, "no light, none"); is(d.warmth, nil, "nor warmth"); is(d.model, nil, "nor a model")
+    is(d.w, 1272, "the rest still comes"); is(d.night, false, "night or not"); is(d.lean, 0, "extras off"); is(d.ram > d.ramfree and d.memory > 1e6, true, "memory in bytes")
+    is(d.size >= d.free and d.free > 0, true, "storage in bytes"); is(d.up >= 0 and d.up < 3600, true, "since KOReader started: " .. tostring(d.up))
+    is(d.have.books + d.have.manga + d.have.articles, #Library.scan().all, "what's on it")
+    device.screen, device.model = nil, ("x"):rep(60)
+    device.hasFrontlight, device.hasNaturalLight = function() return true end, function() return false end
+    device.getPowerDevice = function() return { getCapacity = function() return 55 end, isCharging = function() return true end, isFrontlightOn = function() return false end } end
+    d = Facts.device()
+    is(d.w, nil, "a missing screen leaves only itself out"); is(d.battery, 55, "battery"); is(d.charging, true, "charging"); is(d.light, 0, "light off"); is(d.warmth, nil, "a Kindle without warmth"); is(#d.model, 40, "names are kept short")
+    is(require("json").encode(d):match("problem"), nil, "and it all goes into a sync")
+    device.screen = { getWidth = function() return 1272 end, getHeight = function() return 1696 end }
+    G_reader_settings = real
+end
+
+-- Manga on the shelf, three ways
+do
+    local BB = require("ffi/blitbuffer")
+    local mine = dir .. "/SHELF"
+    settings.home_dir = mine
+    G_reader_settings = { readSetting = function(_, k) return settings[k] end }
+    for name, chapters in pairs{ One = 1, Seven = 7, Many = 120 } do
+        util.makePath(mine .. "/Tindle/Manga/" .. name)
+        for i = 1, chapters do util.writeToFile("x", mine .. "/Tindle/Manga/" .. name .. "/" .. name .. " - Chapter " .. i .. ".cbz") end
+    end
+    Library.forget()
+    local by = {}
+    for _, s in ipairs(Library.scan().manga) do by[s.name] = s end
+    local first, picture = by.Many.items[1].id, "0123456789abcdef"
+    local Shelves = require("tindle/shelves")
+    local wanted
+    local function show(style, fronts, at_)
+        Store.settings.manga = style and { style = style, fronts = fronts, at = at_ } or nil
+        local page = setmetatable({ W = 1272, H = 1696, M = 48, hits = {}, bb = BB.new(1272, 1696, BB.TYPE_BB8), app = { fill = function(_, items) wanted = items end } }, { __index = Shelves })
+        page:setup()
+        drawn = {}
+        page:compose()
+        page.bb:free()
+        local things = {}
+        for _, plank in ipairs(page.planks) do for _, t in ipairs(plank.things) do
+            is(t.x >= 48 and t.x + t.w <= 1272 - 48, true, tostring(style) .. ": " .. t.name .. " is on its shelf")
+            if t.set then things[t.name] = t end
+        end end
+        return things, page
+    end
+    local t = show(nil); is(t.One.kind .. t.Seven.kind .. t.Many.kind, "boxboxbox", "boxes unless you say")
+    is(show("nonsense").Many.kind, "box", "or say something odd")
+    t = show("cover"); is(t.One.kind .. t.Many.kind, "stackstack", "covers face out")
+    is(t.One.behind, 0, "one volume, nothing behind"); is(t.Many.behind, 3, "many, a few edges")
+    t = show("spines"); is(t.One.kind, "run", "spines")
+    is(t.One.n .. "," .. t.Seven.n .. "," .. t.Many.n, "1,7,7", "seven at most")
+    local all = " " .. table.concat(drawn, " ") .. " "
+    is(all:find(" +113 ", 1, true) ~= nil, true, "and how many more"); is(all:find(" +0 ", 1, true), nil, "and only when there are more")
+    is(t.One.w < t.Seven.w and t.Seven.w < t.Many.w, true, "as wide as what's in it")
+    is(Library.front(by.Many), first, "the first chapter's cover")
+    local front, chosen = Library.front(by.Many); is(chosen, nil, "nothing chosen")
+    Store.settings.manga = { style = "cover", fronts = { Many = picture, Seven = "../../etc/passwd" } }
+    front, chosen = Library.front(by.Many); is(front, first, "a picture that isn't here yet"); is(chosen, picture, "but it's the one you chose")
+    is(Library.front(by.Seven), by.Seven.items[1].id, "a made-up name is ignored")
+    for style, _ in pairs{ box = 1, cover = 1, spines = 1 } do is(show(style, { Many = picture }).Many ~= nil, true, "draws with a front missing: " .. style) end
+    show("cover", { Many = by.Many.items[3].id }); local asked_for = false
+    for _, item in ipairs(wanted) do asked_for = asked_for or item == by.Many.items[3] end
+    is(asked_for, true, "a chosen chapter's cover is asked for")
+    local t2, page = show("box", {}, 1)
+    Store.settings.manga = { style = "spines", at = 2 }; page.bb = BB.new(1272, 1696, BB.TYPE_BB8); page:compose(); page.bb:free()
+    local kinds = {}; for _, plank in ipairs(page.planks) do for _, thing in ipairs(plank.things) do kinds[#kinds + 1] = thing.kind end end
+    is(table.concat(kinds, ","), "run,run,run", "chosen anew on the website, the shelf is laid out again")
+
+    -- The picture you gave the website is fetched once
+    local Sync, asks = require("tindle/sync"), 0
+    Link.call = function(_, url, _key, _body, sink) asks = asks + 1; is(url, "https://x/api/kindle/covers/" .. picture, "asks for the front you chose"); sink("jpeg"); sink(nil); return 200 end
+    local site, reply = { url = "https://x", key = "k" }, { changes = { { key = "s:manga", at = 9, data = { fronts = { Many = picture, One = by.One.items[1].id .. "x" } } } } }
+    Sync.fronts(site, reply); Sync.fronts(site, reply)
+    is(asks, 1, "once"); is(util.readFromFile(Library.coverFile(picture)), "jpeg", "and keeps it")
+    Store.settings.manga = { fronts = { Many = picture } }
+    is(Library.front(by.Many), picture, "then it stands for the series")
+
+    -- Up to six covers of each series go to the website
+    for _, s in pairs(by) do for _, item in ipairs(s.items) do util.writeToFile("c", Library.coverFile(item.id)) end end
+    Store.file:saveSetting("shared", {})
+    local share = Library.toShare()
+    local firsts = {}; for _, s in pairs(by) do firsts[s.items[1].id] = true end
+    is(#share, 1 + 6 + 6, "six at most of each"); is(firsts[share[1]] and firsts[share[2]] and firsts[share[3]], true, "every series' first before the rest")
+    os.remove(Library.coverFile(picture))
+    Store.settings.manga = nil
+end
+
 os.execute("rm -r " .. dir)
 print(string.format("plugin good: %d checks, slowest sudoku %.2fs", n, slowest))
 os.exit(0)

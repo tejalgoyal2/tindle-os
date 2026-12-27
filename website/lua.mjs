@@ -7,7 +7,7 @@
 const WORDS = new Set("and break do else elseif end false for function if in local nil not or repeat return then true until while".split(" "));
 const TAKEN = new Set("arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof undefined var void while with yield G L get set fn add mod str is isnt all first multi list ret len Table Multi pow".split(" "));
 const LIBS = new Set(["math", "string", "table", "os", "io", "debug", "package"]);
-const GLOBALS = new Set([...LIBS, "require", "pairs", "ipairs", "type", "tostring", "tonumber", "pcall", "xpcall", "error", "select", "unpack", "next", "setmetatable", "getmetatable", "loadstring", "loadfile", "collectgarbage", "assert", "rawget", "G_reader_settings"]);
+const GLOBALS = new Set([...LIBS, "require", "pairs", "ipairs", "type", "tostring", "tonumber", "pcall", "xpcall", "error", "select", "unpack", "next", "setmetatable", "getmetatable", "loadstring", "loadfile", "collectgarbage", "assert", "rawget", "rawequal", "G_reader_settings"]);
 
 function lex(src, where) {
   const out = [];

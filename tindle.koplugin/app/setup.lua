@@ -2,6 +2,8 @@
 local Device = require("device")
 local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
+local Facts = require("tindle/facts")
+local Lean = require("tindle/lean")
 local Looks = require("tindle/looks")
 local Page = require("tindle/page")
 local Power = require("tindle/power")
@@ -130,17 +132,17 @@ function pages.system(self)
     add{ icon = "i-battery", text = _("Battery"), value = p.full .. "%" .. (p.charging and ", " .. _("charging") or ""), bar = p.full / 100 }
     add{ text = _("Lasts about"), value = p.days and long(p.days) .. " " .. _("the way you use it") or _("Still learning, look again tomorrow") }
     if p.hours then add{ text = _("Reading time left"), value = _("about") .. " " .. math.max(1, math.floor(p.hours + 0.5)) .. " " .. _("hours") } end
-    local mem = read("/proc/meminfo") or ""
-    local total, free = tonumber(mem:match("MemTotal:%s+(%d+)")), tonumber(mem:match("MemAvailable:%s+(%d+)") or mem:match("MemFree:%s+(%d+)"))
+    local total, free, own = Facts.memory()
     if total and free then
-        add{ icon = "i-chip", text = _("Memory"), value = mb(total - free) .. " " .. _("of") .. " " .. mb(total) .. " " .. _("in use"), bar = (total - free) / total }
-        local own = tonumber((read("/proc/self/status") or ""):match("VmRSS:%s+(%d+)"))
-        if own then add{ text = _("Of that, Tindle and KOReader"), value = mb(own) } end
+        add{ icon = "i-chip", text = _("Memory"), value = mb((total - free) / 1024) .. " " .. _("of") .. " " .. mb(total / 1024) .. " " .. _("in use"), bar = (total - free) / total }
+        if own then add{ text = _("Of that, Tindle and KOReader"), value = mb(own / 1024) } end
     end
-    local util, Library = require("util"), require("tindle/library")
-    local ok, disk = pcall(util.diskUsage, Library.home())
-    if ok and disk and disk.total and disk.total > 0 then
-        add{ icon = "i-disk", text = _("Storage"), value = mb(disk.available / 1024) .. " " .. _("free of") .. " " .. mb(disk.total / 1024), bar = 1 - disk.available / disk.total }
+    local lean = Lean.on()
+    add{ text = _("Keep KOReader light"), value = lean and Lean.count() .. " " .. _("extras off") or nil, note = _("From the next start"), on = lean,
+        go = function(page) Safe.call("extras", Lean.set, not lean); page:refresh() end }
+    local room, size = Facts.disk()
+    if room then
+        add{ icon = "i-disk", text = _("Storage"), value = mb(room / 1024) .. " " .. _("free of") .. " " .. mb(size / 1024), bar = 1 - room / size }
     end
     add{ text = _("Your books"), value = sizes and mb(sizes.books) or _("Adding up") }
     add{ text = _("Pictures kept ready"), value = sizes and mb(sizes.ready) .. ", " .. _("tap to clear") or _("Adding up"), go = sizes and function(page)
@@ -152,9 +154,9 @@ function pages.system(self)
             page:refresh()
         end)
     end }
-    local load, heat, up = (read("/proc/loadavg") or ""):match("^([%d%.]+)"), tonumber(read("/sys/class/thermal/thermal_zone0/temp") or ""), tonumber((read("/proc/uptime") or ""):match("^([%d%.]+)"))
-    if load then add{ icon = "i-clock", text = _("How busy it is"), value = tonumber(load) < 0.4 and _("Resting") or tonumber(load) < 1.2 and _("Working") or _("Working hard") } end
-    if heat and heat > 1000 then add{ text = _("Temperature"), value = math.floor(heat / 1000 + 0.5) .. " °C" } end
+    local load, heat, up = Facts.load(), Facts.temp(), Facts.on()
+    if load then add{ icon = "i-clock", text = _("How busy it is"), value = load < 0.4 and _("Resting") or load < 1.2 and _("Working") or _("Working hard") } end
+    if heat then add{ text = _("Temperature"), value = heat .. " °C" } end
     if up then add{ text = _("On since"), value = long(up / 86400) .. " " .. _("ago") } end
     add{ text = _("Kindle"), value = (Device.model or "") .. ", " .. Device.screen:getWidth() .. " × " .. Device.screen:getHeight() }
     return rows

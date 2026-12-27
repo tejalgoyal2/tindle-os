@@ -1,10 +1,11 @@
-// My Kindle: how it looks, reads and sleeps. What you pick shows on the copy next to it right away,
-// and on the real one with its next sync.
+// The Kindle page: what the Kindle says about itself, then how it looks, reads and sleeps. What you
+// pick shows on the copy next to it right away, and on the real one with its next sync.
 import { kindle, looks } from "./kindle/screen.js";
 import { mirror, readerOf, SAMPLE } from "./kindle/mirror.js";
-import { toLua } from "./kindle/lua.js";
+import { get, set as put, toLua } from "./kindle/lua.js";
 import { make } from "./app.js";
 import { wallpapers } from "./walls.js";
+import { stats } from "./stats.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 const YES = [["Yes", true], ["No", false]];
@@ -16,6 +17,8 @@ const READING = [
 const SLEEP = [
   ["show", "Show", [["A bit of everything", "mix"], ["My month", "month"], ["Wallpapers", "walls"], ["A line I marked", "line"], ["My book", "cover"]], "mix"], ["after", "Fall asleep after", [["5 min", 300], ["10 min", 600], ["15 min", 900], ["30 min", 1800], ["1 hour", 3600]], 900], ["own", "Show Tindle while asleep", YES, true],
 ];
+const PARTS = ["calendar", "reading", "sleep", "manga"];
+const MANGA = ["manga", ["style", "Show each series as", [["Boxes", "box"], ["Covers", "cover"], ["Spines", "spines"]], "box"]];
 let state, k = null, making = null, showing = "home", known = "";
 const plain = (name) => { const { at: _, ...s } = state.book.s.get(name) ?? {}; return s; };
 
@@ -23,12 +26,20 @@ function show(what) {
   showing = what;
   if (!k) return;
   if (k.asleep) k.wake();
-  if (what === "sleep") k.sleep(); else if (what === "book") k.open(SAMPLE); else k.go("home");
+  if (what === "sleep") k.sleep(); else if (what === "book") k.open(SAMPLE); else k.go(what);
+  if (what === "shelves") toManga();
+}
+// A full bookcase starts with your books, so turn to the shelf the manga are on.
+function toManga() {
+  try {
+    const it = k.page()?.it, at = it && get(it, "planks")?.a.findIndex((p) => get(p, "label") === "Manga");
+    if (at > 0) { put(it, "from", at + 1); k.change(() => {}); }
+  } catch (e) { console.warn("manga shelf:", e); }
 }
 // The copy hears about a choice the way the real one does: as a settings record.
 function tell() {
   if (!k) return;
-  const s = ["calendar", "reading", "sleep"].map((n) => [n, state.book.s.get(n)]).filter(([, v]) => v), now = JSON.stringify(s);
+  const s = PARTS.map((n) => [n, state.book.s.get(n)]).filter(([, v]) => v), now = JSON.stringify(s);
   if (now === known) return;
   known = now;
   for (const l of looks) k.files.set(`/koreader/tindle/looks/${l.id}/look.lua`, { data: "", at: 1 });
@@ -70,10 +81,12 @@ async function start() {
 export const mine = {
   draw() {
     const { kindle: paired } = state.about, late = ["calendar", "reading", "sleep"].some((n) => (state.book.s.get(n)?.at ?? 0) * 1000 > (paired?.seen ?? 0));
-    $("#carry").textContent = !paired ? "Connect your Kindle under Settings, then it follows what you pick here." : late ? "Your Kindle hasn't heard about this yet. On it: More, then Sync." : "Your Kindle has all of this.";
+    stats.draw(state);
+    $("#carry").textContent = !paired ? "Once a Kindle is connected, it follows what you pick here." : late ? "Your Kindle hasn't heard about your latest change yet. On it: More, then Sync." : "Your Kindle has all of these settings.";
     drawLooks();
     $("#reads").replaceChildren(...READING.map((f) => picks("reading", f, "book")));
     $("#sleeps").replaceChildren(...SLEEP.map((f) => picks("sleep", f, "sleep")));
+    $("#mangas").replaceChildren(picks(...MANGA, "shelves"));
     wallpapers.draw();
     making ??= start().catch((e) => { console.error(e); $("#mirror").textContent = "The copy couldn't be drawn. Everything on the right still works."; });
     tell();
@@ -84,6 +97,6 @@ export const mine = {
     state = s;
     wallpapers.start(s, { shown: () => show("sleep") });
     $("#with-trees").onchange = (e) => set("calendar", "trees", e.target.checked, "home");
-    for (const [id, what] of [["#look-part", "home"], ["#read-part", "book"], ["#sleep-part", "sleep"]]) $(id + " h2").onclick = () => show(what);
+    for (const [id, what] of [["#look-part", "home"], ["#read-part", "book"], ["#sleep-part", "sleep"], ["#manga-part", "shelves"]]) $(id + " h2").onclick = () => show(what);
   },
 };

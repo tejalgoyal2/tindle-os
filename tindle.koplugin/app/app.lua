@@ -27,6 +27,7 @@ local App = WidgetContainer:extend{ ui = nil, shell = nil }
 function App:init()
     require("tindle/guard").install()
     Store.open()
+    Safe.call("KOReader's extras", require("tindle/lean").start)
     live.app = self
     Dispatcher:registerAction("tindle_home", { category = "none", event = "TindleHome", title = _("Tindle OS"), general = true })
     if not self.ui.document then self:wayBack() end
@@ -62,6 +63,7 @@ function App:showHome()
         local lib, wanted = Library.scan(), {}
         for _i, item in ipairs(lib.all) do if item.shelf ~= "manga" then wanted[#wanted + 1] = item end end
         for _i, s in ipairs(lib.manga) do wanted[#wanted + 1] = s.items[1] end
+        for i = 2, 6 do for _j, s in ipairs(lib.manga) do if s.items[i] then wanted[#wanted + 1] = s.items[i] end end end -- to choose a front from
         local missing = Library.missing(wanted)
         Library.draw({ unpack(missing, 1, math.min(8, #missing)) }, function() end)
     end)

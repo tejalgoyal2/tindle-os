@@ -6,17 +6,17 @@ Tindle OS is a home for a jailbroken Kindle: your month, your books, your habits
 
 ## Try it
 
-Open [tindle.tgoyal.me](https://tindle.tgoyal.me) and use the whole system in your browser. It runs the Kindle's own code, translated for the web.
+Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in your browser. It runs the Kindle's own code, translated for the web.
 
 ## What it does
 
 - **Today:** the month as a valley, with your to-dos and habits.
-- **Library:** your books drawn as a bookcase. Manga stand as boxes, and articles you send arrive as little books.
+- **Library:** your books drawn as a bookcase. Manga stand as boxes, covers or numbered spines, and articles you send arrive as little books.
 - **In a book:** its own menu for jumping around, changing the text and setting the light.
 - **Habits:** a year of small squares. Some habits, like reading, tick themselves.
 - **Words:** 126 everyday words with how to say them, and 23 sound lessons.
 - **Sudoku:** puzzles made on the Kindle, hints that explain themselves, and a puzzle for each day.
-- **System:** a battery estimate, memory and storage.
+- **System:** a battery estimate, memory and storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
 - **Looks:** two on the Kindle and four more on the website, sleep screens that never show your to-dos, and a desk clock.
 - **Updates over Wi-Fi:** if a new version can't start, the last one that worked comes back.
 
@@ -37,7 +37,7 @@ If KOReader will not start, delete `koreader/plugins/tindle.koplugin` over USB a
 
 ## Your own website (optional)
 
-Tindle OS works without a website. With one, you can change how everything looks next to a live copy of your Kindle, send books and articles, add to-dos from a computer or phone, and get new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
+Tindle OS works without a website. With one, you get your Kindle's settings and its numbers next to a live copy of its screen, send books and articles, add to-dos from a computer or phone, and get new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
 
 ## How it's built
 

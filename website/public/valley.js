@@ -116,10 +116,10 @@ function flat(canvas, { W, H, tone }, c) {
   for (let i = 0; i < tone.length; i++) out[i] = map[tone[i]];
   x.putImageData(d, 0, 0);
 }
-// Windows and chimneys and the like, laid over the painted hills.
+// Chimneys and the like, laid over the painted hills.
 function over(canvas, e, o) {
   if (!e?.cover) return;
-  const c = document.createElement("canvas"), x = c.getContext("2d"), d = x.createImageData(e.W, e.H), dark = o.hour === "night" || o.hour === "dusk", lamp = [255, 224, 158], light = dark ? lamp : mix(o.colours.paper, o.colours.far, 0.3);
+  const c = document.createElement("canvas"), x = c.getContext("2d"), d = x.createImageData(e.W, e.H), dark = o.hour === "night" || o.hour === "dusk", lamp = [255, 224, 158], light = o.look === "rooftops" ? o.colours.far : dark ? lamp : mix(o.colours.paper, o.colours.far, 0.3); // chimneys stay the roof's colour
   c.width = e.W; c.height = e.H;
   for (let i = 0; i < e.tone.length; i++) if (e.cover[i]) { const t = mix(o.colours.tree, light, e.tone[i] / 255), j = i * 4; d.data[j] = t[0]; d.data[j + 1] = t[1]; d.data[j + 2] = t[2]; d.data[j + 3] = e.cover[i]; }
   x.putImageData(d, 0, 0);
@@ -143,6 +143,11 @@ export async function plant(canvas, o, things, fresh) {
       if (fresh?.has(t.id) && !still) { const p = min(1, (now - start) / 700); s = 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2; if (p < 1) moving = true; }
       const w = t.art.width * s, h = t.art.height * s;
       if (t.lamp) { const g = x.createRadialGradient(t.x * dpr, (t.y - t.h * 0.42) * dpr, 0, t.x * dpr, (t.y - t.h * 0.42) * dpr, t.h * 1.3 * dpr); g.addColorStop(0, "rgb(255 214 130 / .75)"); g.addColorStop(1, "rgb(255 196 110 / 0)"); x.fillStyle = g; x.fillRect(0, 0, canvas.width, canvas.height); }
+      if (t.name === "rooftops-cat") { // the one lit window, in the house under the cat
+        const night = o.hour === "night" || o.hour === "dusk";
+        x.save(); x.fillStyle = night ? "#ffe0a0" : css(mix(c.paper, c.far, 0.15)); if (night) { x.shadowColor = "#ffc870"; x.shadowBlur = t.h * 0.4 * dpr; }
+        x.beginPath(); x.roundRect((t.x + t.h * 0.04) * dpr, (t.y + t.h * 0.4) * dpr, t.h * 0.26 * dpr, t.h * 0.36 * dpr, t.h * 0.09 * dpr); x.fill(); x.restore();
+      }
       x.save(); x.translate(t.x * dpr, t.y * dpr); if (t.flip) x.scale(-1, 1); x.drawImage(t.art, -w / 2, -h, w, h); x.restore();
       if (t.lamp) { x.fillStyle = "#ffe9b0"; x.beginPath(); x.roundRect((t.x + t.h * 0.32) * dpr, (t.y - t.h * 0.47) * dpr, t.h * 0.15 * dpr, t.h * 0.2 * dpr, 3 * dpr); x.fill(); }
     }

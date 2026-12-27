@@ -26,6 +26,7 @@ local FIELDS = {
                 local s = G_reader_settings:readSetting("vocabulary_builder") or {}
                 s.enabled, s.with_context = v, true
                 G_reader_settings:saveSetting("vocabulary_builder", s)
+                require("tindle/lean").words(v)
             end,
         },
     },

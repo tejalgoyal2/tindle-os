@@ -4,7 +4,9 @@ import { make } from "./app.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 let state, shown, img, title = "", at = { x: 0.5, y: 0.5 }, asked = false;
-const knob = (n) => Number($(`#tune [name=${n}]`).value);
+// The controls go in whole steps; this is what a step means to the picture.
+const STEP = { zoom: (v) => 1 + v * 0.3, light: (v) => v / 5, contrast: (v) => v / 10 };
+const knob = (n) => STEP[n](Number($(`#tune [name=${n}]`).value));
 const wants = () => { const { at: _, ...s } = state.book.s.get("sleep") ?? {}; return { show: "mix", ...s }; };
 
 function paint(canvas, w, h) {
@@ -17,6 +19,7 @@ function paint(canvas, w, h) {
 function preview() {
   if (!img || asked) return;
   asked = true;
+  for (const l of document.querySelectorAll("#tune label")) $("output", l).value = $("input", l).value;
   requestAnimationFrame(() => {
     asked = false;
     const c = $("#wall"), g = paint(c, c.width, c.height), out = new ImageData(c.width, c.height);
@@ -25,9 +28,9 @@ function preview() {
   });
 }
 async function open(file) {
-  try { img = await createImageBitmap(file); } catch { $("#controls .problem").textContent = "That picture couldn't be opened."; return; }
-  Object.assign($("#wall"), { width: 632, height: 840, hidden: false }); $("#controls .problem").textContent = ""; title = file.name.replace(/\.\w+$/, ""); at = { x: 0.5, y: 0.5 };
-  $("#tune").disabled = false; $("#tune [name=zoom]").value = 1; preview();
+  try { img = await createImageBitmap(file); } catch { $("#wall-part .problem").textContent = "That picture couldn't be opened."; return; }
+  Object.assign($("#wall"), { width: 632, height: 840, hidden: false }); $("#wall-part .problem").textContent = ""; title = file.name.replace(/\.\w+$/, ""); at = { x: 0.5, y: 0.5 };
+  $("#tune").disabled = false; $("#tune [name=zoom]").value = 0; preview();
 }
 function clear() { img = null; $("#wall").hidden = true; $("#tune").disabled = true; }
 async function save() {
@@ -38,7 +41,7 @@ async function save() {
     state.took(await state.api("pictures?name=" + encodeURIComponent(title), "POST", file));
     if (!["walls", "mix"].includes(wants().show)) state.put("s:sleep", { ...wants(), show: "walls" });
     clear(); state.draw(); shown();
-  } catch (e) { $("#controls .problem").textContent = e.message; }
+  } catch (e) { $("#wall-part .problem").textContent = e.message; }
   b.disabled = false; b.textContent = "Add to Kindle";
 }
 

@@ -82,7 +82,20 @@ function Sync.look(site, reply, wanted)
     return os.rename(part, Looks.dir(wanted)) and wanted
 end
 
--- Runs in the child process: swap changes, then fetch each waiting book, wallpaper and update.
+-- The fronts you chose for your manga. A picture you gave the website is fetched once and kept.
+function Sync.fronts(site, reply)
+    local Library, manga = require("tindle/library"), Store.settings.manga
+    for _, c in ipairs(reply.changes or {}) do if c.key == "s:manga" and type(c.data) == "table" then manga = c.data end end
+    local n = 0
+    for _, id in pairs(type(manga) == "table" and type(manga.fronts) == "table" and manga.fronts or {}) do
+        if Library.isId(id) and not lfs.attributes(Library.coverFile(id), "mode") and n < 30 then
+            n = n + 1
+            fetch(site.url .. "/api/kindle/covers/" .. id, site.key, Library.coverFile(id))
+        end
+    end
+end
+
+-- Runs in the child process: swap changes, then fetch each waiting book, wallpaper, cover and update.
 local function work(site, body, covers, wanted, tell)
     local code, text = Link.call("POST", site.url .. "/api/kindle/sync", site.key, body)
     if code ~= 200 then return { error = code == 401 and "unpaired" or "offline", detail = tostring(code or text) } end
@@ -111,6 +124,7 @@ local function work(site, body, covers, wanted, tell)
     if reply.pictures then
         for name in lfs.dir(dir) do if name:sub(1, 1) ~= "." and not keep[name] and not name:match("%.part$") then os.remove(dir .. name) end end
     end
+    pcall(Sync.fronts, site, reply) -- a front that doesn't arrive waits for the next sync
     local ok, look, why = pcall(Sync.look, site, reply, wanted)
     reply.look, reply.looks = ok and look or nil, nil
     if not ok or why then reply.trouble = tostring(ok and why or look) end
@@ -126,12 +140,12 @@ local function work(site, body, covers, wanted, tell)
 end
 
 local function device()
-    local Device, Library = require("device"), require("tindle/library")
+    local Library, ok, facts = require("tindle/library"), pcall(require("tindle/facts").device)
+    if not ok then facts = {} end
     local file = G_reader_settings:readSetting("lastfile")
     local open = file and lfs.attributes(file, "mode") == "file" and Library.find(file)
-    local space = util.diskUsage and util.diskUsage(Library.home()) or {}
-    return { w = Device.screen:getWidth(), h = Device.screen:getHeight(), free = space.available,
-        battery = Device:getPowerDevice():getCapacity(), build = on.n, problem = on.problem, reading = open and open.id or nil }
+    facts.build, facts.problem, facts.reading = on.n, on.problem, open and open.id or nil
+    return facts
 end
 
 -- `tell` hears how it's going, `done` how it went.

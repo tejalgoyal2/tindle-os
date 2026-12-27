@@ -12,7 +12,10 @@ First release.
 - Sudoku made on the Kindle, with explained hints and a daily puzzle.
 - System page with a battery estimate, memory and storage.
 - Six looks for the month. Valley and Notebook are on the Kindle; Sea, Rooftops, Clouds and Quilt come from the website when you pick one.
-- My Kindle on the website: a live copy to try looks, reading and sleep settings on. The Kindle takes them over with the next Sync.
+- The website is the Kindle's settings: a live copy of its screen, its battery, storage, memory and reading numbers, and everything you can change. The Kindle takes it over with the next Sync.
+- Light and warmth in ten whole steps.
+- Manga as boxes, covers or numbered spines, with a cover of your choice for each series.
+- KOReader's extras that Tindle OS doesn't need are switched off, with one switch to bring them back.
 - Sleep screens that never show to-dos, and a desk clock.
 - Updates over Wi-Fi, going back to the last version that worked if a new one can't start.
 - An optional private website that syncs with the Kindle.

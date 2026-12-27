@@ -2,6 +2,7 @@
 import { findCover, inOrder } from "./files.js";
 import { isComic, place } from "./names.js";
 import { make } from "./app.js";
+import { fronts } from "./fronts.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 const same = (s) => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -26,17 +27,18 @@ function everything() {
     sets.get(k).list.push(b);
   }
   for (const s of sets.values()) { s.list.sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || inOrder(a.name, b.name)); s.on = Math.max(...s.list.map((b) => b.on ?? 0)); }
+  const chosen = state.book.s.get("manga")?.fronts;
+  for (const s of out.manga) if (chosen && Object.hasOwn(chosen, s.name)) s.front = "covers/" + chosen[s.name];
   const recent = (a, b) => (b.on ?? 0) - (a.on ?? 0) || inOrder(a.title ?? "", b.title ?? "");
   for (const k of Object.keys(out)) out[k] = out[k].map((s) => (k !== "manga" && s.list?.length === 1 ? s.list[0] : s)).sort(recent);
   return out;
 }
 
-// For the calendar and the band on top: the cover that goes with a book's id, and the book you're in.
-export function covers() { const found = new Map(); for (const s of Object.values(everything()).flat()) for (const b of s.list ?? [s]) if (b.id && b.cover) found.set(b.id, b.cover); return found; }
+// The book you're in.
 export function current() {
   const all = Object.values(everything()).flat().flatMap((s) => (s.list ?? [s]).map((b) => ({ ...b, first: s.list?.[0], set: s.list && b.shelf === "manga" ? s.name : null })));
   const b = all.find((b) => b.there && b.id === state.about.device?.reading) ?? all.filter((b) => b.there && b.on && b.read > 0).sort((a, b) => b.on - a.on)[0];
-  return b && { title: b.set ?? b.title ?? b.name, by: b.set ? `Chapter ${b.label ?? 1}` : b.author, read: b.read ?? 0, cover: (b.set ? b.first?.cover : null) ?? b.cover };
+  return b && { title: b.set ?? b.title ?? b.name, by: b.set ? `Chapter ${b.label ?? 1}` : b.author, read: b.read ?? 0 };
 }
 
 export const cover = (path, title) => make("span", { className: "cover" }, path ? make("img", { src: "/api/" + path, alt: "", loading: "lazy" }) : make("b", { textContent: title }));
@@ -58,16 +60,18 @@ function openSeries(s) {
   $(".chapters", d).replaceChildren(...s.list.map((b, i) => (manga ? make("span", { textContent: b.label ?? i + 1, className: b.waiting ? "waiting" : b.read > 0.97 ? "read" : "", title: note(b) }) : tile(b))));
   $(".row", d).replaceChildren(manga && read ? make("button", { className: "line", textContent: `Remove the ${read} read`, onclick: () => { away(s.list.filter((b) => b.read > 0.97)); d.close(); } }) : "",
     make("button", { className: "line", textContent: "Remove all", onclick: () => { if (confirm(`Remove all of ${s.name} from the Kindle?`)) { away(s.list); d.close(); } } }));
+  fronts.draw(manga ? s.name : null);
   if (!d.open) d.showModal();
 }
 function openBook(b) {
+  fronts.draw(null);
   const d = $("#series");
   $("h2", d).textContent = b.title ?? b.name; $(".chapters", d).className = "chapters"; $(".quiet", d).textContent = [b.author, note(b)].filter(Boolean).join(", "); $(".chapters", d).replaceChildren();
   $(".row", d).replaceChildren(make("button", { className: "line", textContent: b.there ? "Remove from the Kindle" : "Cancel", onclick: () => { if (b.there && !confirm(`Delete ${b.title ?? b.name} from the Kindle?`)) return; away([b]); d.close(); } }));
   if (!d.open) d.showModal();
 }
 const short = (t) => t?.replace(/:\s.*$/, "") || t;
-const tile = (s) => s.list ? make("button", { className: "book" + (s.list.length > 1 ? " many" : ""), onclick: () => openSeries(s) }, cover(s.list.find((x) => x.cover)?.cover, s.name), make("strong", { textContent: s.name }),
+const tile = (s) => s.list ? make("button", { className: "book" + (s.list.length > 1 ? " many" : ""), onclick: () => openSeries(s) }, cover(s.front ?? s.list.find((x) => x.cover)?.cover, s.name), make("strong", { textContent: s.name }),
   make("small", { textContent: s.list[0].shelf === "manga" ? `${s.list.filter((x) => x.read > 0.97).length} of ${s.list.length} read` : `${s.list.length} books` })) :
   make("button", { className: "book", onclick: () => openBook(s) }, cover(s.cover, s.title), make("strong", { textContent: short(s.title) }), make("small", { textContent: note(s) }));
 
@@ -149,6 +153,7 @@ export const library = {
   draw,
   start(s) {
     state = s;
+    fronts.start(s);
     $("#pick").onclick = () => $("#files").click(); $("#pick-folder").onclick = () => $("#folder").click();
     $("#files").onchange = (e) => { send([...e.target.files].map((file) => ({ file, folder: "" }))); e.target.value = ""; };
     $("#folder").onchange = (e) => { send([...e.target.files].map((file) => ({ file, folder: file.webkitRelativePath.split("/").at(-2) ?? "" }))); e.target.value = ""; };

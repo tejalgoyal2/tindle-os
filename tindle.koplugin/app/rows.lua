@@ -1,4 +1,4 @@
--- A page made of rows: links, switches, sliders and choices. Every settings page is one of these,
+-- A page made of rows: links, switches, steps and choices. Every settings page is one of these,
 -- so they all look alike and none can run off the bottom of the screen.
 local Page = require("tindle/page")
 local _ = require("gettext")
@@ -12,7 +12,7 @@ function Rows:crown() self:header(self.title, "more", 151, px(262), _("More"), {
 
 local function tall(self, r)
     if r.head then return px(84) end
-    if r.slide then return px(128) end
+    if r.steps then return px(128) end
     if r.pick then return px(84) + self:chips(0, -9999, self.W - 2 * self.M - px(92), r.pick, nil, "") + px(26) end
     if r.bar then return px(150) end
     return r.note and px(134) or px(102)
@@ -37,12 +37,12 @@ function Rows:compose()
         else
             if r.icon then self:icon(r.icon, M + px(30), y + px(52), 54, 0x44) end
             local right = W - M
-            if r.on ~= nil then self:switch(right - px(96), y + px(46), r.on); right = right - px(120)
-            elseif r.value then right = right - self:text(r.value, right, y + px(60), 34, { align = "right", color = self.GREY, width = W * 0.5 }) - px(24) end
+            if r.on ~= nil then self:switch(right - px(96), y + px(46), r.on); right = right - px(120) end
+            if r.value then right = right - self:text(r.value, right, y + px(60), 34, { align = "right", color = self.GREY, width = W * 0.5 }) - px(24) end
             self:text(r.text, x, y + px(60), 42, { width = right - x })
             if r.note then self:text(r.note, x, y + px(103), 30, { color = self.GREY, width = W - M - x }) end
             if r.go then self:hit(0, y, W, h, "do", r.go) end
-            if r.slide then self:slider(x, y + px(98), W - M - x, r.slide, r.max, i) end
+            if r.steps then r.strip = y + px(48); self:steps(x, y + px(98), W - M - x, r.steps(), i) end
             if r.pick then self:chips(x, y + px(88), W - M - x, r.pick, r.now, i) end
             if r.bar then
                 local long = W - M - x
@@ -59,12 +59,14 @@ function Rows:compose()
     end
 end
 
-function Rows:tapped(what, arg, ges)
+function Rows:tapped(what, arg)
     if what == "do" then arg(self)
     elseif what == "turn" then self.from = arg; self:refresh()
     elseif type(what) == "number" and self.shown[what] then
-        self.shown[what].set(self.shown[what].slide and Page.slid(arg, ges) or arg, self)
-        self:refresh(0, px(262), self.W, self.H - Page.NAV - px(262))
+        local r = self.shown[what]
+        r.set(arg, self)
+        if r.steps then self:refresh(0, r.strip, self.W, px(100)) -- only its own strip of blocks
+        else self:refresh(0, px(262), self.W, self.H - Page.NAV - px(262)) end
     end
 end
 function Rows:swiped(way)

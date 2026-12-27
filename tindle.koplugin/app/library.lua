@@ -179,6 +179,23 @@ function Library.firstOf(name)
     for _, s in ipairs(Library.scan().manga) do if s.name == name then return s.items[1] end end
 end
 
+function Library.isId(id) return type(id) == "string" and #id == 16 and not id:find("%X") end
+
+-- How manga stand on the shelf: "box", "cover" or "spines".
+function Library.mangaStyle()
+    local style = (Store.settings.manga or {}).style
+    return (style == "cover" or style == "spines") and style or "box"
+end
+-- The picture for a series: the one you chose, or the first chapter's while that isn't here.
+-- Also gives the chosen id, when there is one.
+function Library.front(series)
+    local fronts = (Store.settings.manga or {}).fronts
+    local id = type(fronts) == "table" and fronts[series.name]
+    if not Library.isId(id) then return series.items[1].id end
+    if lfs.attributes(Library.coverFile(id), "mode") == "file" then return id, id end
+    return series.items[1].id, id
+end
+
 -- The chapter to read next: the one you're in, or the one after the last you finished.
 function Library.continue(series)
     local i = series.last or 1
@@ -213,13 +230,15 @@ function Library.clear()
     Library.forget()
 end
 
--- Covers the website hasn't seen, a few per sync: one for each group, one for each book.
+-- Covers the website hasn't seen, a few per sync: up to six of each manga, one for each book.
 function Library.toShare()
     local lib, shared, out = Library.scan(), Store.file:readSetting("shared", {}), {}
     local function offer(item)
         if #out < 30 and not shared[item.id] and lfs.attributes(Library.coverFile(item.id), "mode") == "file" then out[#out + 1] = item.id end
     end
-    for _, s in ipairs(lib.manga) do offer(s.items[1]) end
+    for i = 1, 6 do -- every series' first before anyone's second
+        for _, s in ipairs(lib.manga) do if s.items[i] then offer(s.items[i]) end end
+    end
     for _, item in ipairs(lib.all) do if item.shelf ~= "manga" then offer(item) end end
     return out
 end

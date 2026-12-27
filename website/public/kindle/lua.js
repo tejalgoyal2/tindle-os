@@ -239,7 +239,7 @@ export const G = {
   next: (t, k) => { let found = k === undefined; for (const [key] of keys(t)) { if (found) return new Multi([key, get(t, key)]); if (key === k) found = true; } return undefined; },
   pairs: (t) => { const each = keys(t); return new Multi([() => { for (;;) { const n = each.next(); if (n.done) return undefined; const v = get(t, n.value[0]); if (v !== undefined) return new Multi([n.value[0], v]); } }, t]); },
   ipairs: (t) => new Multi([(_, i) => { const v = get(t, i + 1); return v === undefined ? undefined : new Multi([i + 1, v]); }, t, 0]),
-  setmetatable: (t, m) => { t.m = m; return t; }, getmetatable: (t) => t.m, rawget: (t, k) => t.raw(k),
+  setmetatable: (t, m) => { t.m = m; return t; }, getmetatable: (t) => t.m, rawget: (t, k) => t.raw(k), rawequal: (a, b) => a === b,
   collectgarbage: () => 0, loadstring: () => undefined, loadfile: () => undefined,
   table: {
     insert: (t, i, v) => { if (v === undefined) t.put(t.a.length + 1, i); else t.a.splice(i - 1, 0, v); },

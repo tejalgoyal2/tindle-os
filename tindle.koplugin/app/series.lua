@@ -23,8 +23,9 @@ function Series:compose()
     self:land(px(500), "series", 83, { low = 210, pitch = 84, tall = 0.9, melt = 90 })
     local cw, ch = px(264), px(396)
     self:rect(M - px(6), px(42) - px(6), cw + px(12), ch + px(12), self.WHITE, 10)
-    self:cover(s.items[1].id, s.name, M, px(42), cw, ch, true)
-    self.app:fill{ s.items[1] }
+    local front, chosen = Library.front(s)
+    self:cover(front, s.name, M, px(42), cw, ch, true)
+    self.app:fill{ s.items[1], Library.scan().by[chosen or ""] } -- a chosen chapter may not have its cover yet
     local x = M + cw + px(44)
     self:text(_("Library"), W - M, px(84), 36, { align = "right", color = self.SKY })
     self:hit(W - px(300), 0, px(300), px(130), "back")

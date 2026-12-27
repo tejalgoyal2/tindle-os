@@ -122,24 +122,22 @@ end
 
 -- Controls ---------------------------------------------------------------------------------
 
--- A line you can pull by tapping along it, with a step less and a step more at its ends.
-function Page:slider(x, y, w, at, max, what)
-    local knob = px(26)
+-- Ten blocks and the number, with one less and one more at the ends. Every tap asks for a whole
+-- level, and `what` is told which. Tapping the only filled block empties it.
+function Page:steps(x, y, w, at, what)
+    local gap, from, long = px(10), x + px(80), w - px(228)
+    local block = (long - 9 * gap) / 10
+    for n = 1, 10 do
+        local bx = from + (n - 1) * (block + gap)
+        self:rect(bx, y - px(18), block, px(36), n <= at and self.SLATE or self.PALE, 9)
+        self:hit(bx - gap / 2, y - px(50), block + gap, px(100), what, n == 1 and at == 1 and 0 or n)
+    end
+    local plus = x + w - px(100)
     self:icon("i-minus", x + px(24), y, 40, 0x55)
-    self:icon("i-plus", x + w - px(24), y, 40, 0x55)
-    local from, long = x + px(80), w - px(160)
-    self:rect(from, y - px(5), long, px(10), self.PALE, 5)
-    local here = max > 0 and math.max(0, math.min(1, at / max)) or 0
-    self:rect(from, y - px(5), math.max(px(10), long * here), px(10), self.SLATE, 5)
-    Scene.round(self.bb, from + long * here - knob, y - knob, knob * 2, knob * 2, knob, 0x33)
-    self:hit(from - px(10), y - px(50), long + px(20), px(100), what, { from = from, long = long, max = max })
-    self:hit(x - px(20), y - px(50), px(90), px(100), what, { step = -1, at = at, max = max })
-    self:hit(x + w - px(70), y - px(50), px(90), px(100), what, { step = 1, at = at, max = max })
-end
--- What a tap on a slider asks for.
-function Page.slid(arg, ges)
-    local v = arg.step and arg.at + arg.step or (ges.pos.x - arg.from) / arg.long * arg.max
-    return math.max(0, math.min(arg.max, math.floor(v + 0.5)))
+    self:icon("i-plus", plus, y, 40, 0x55)
+    self:text(tostring(at), x + w, y + px(11), 32, { align = "right", color = self.GREY })
+    self:hit(x - px(20), y - px(50), px(95), px(100), what, math.max(0, at - 1))
+    self:hit(plus - px(43), y - px(50), x + w - plus + px(63), px(100), what, math.min(10, at + 1))
 end
 
 function Page:switch(x, y, yes)

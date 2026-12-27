@@ -21,6 +21,7 @@ function BookMenu:send(name, ...) self.ui:handleEvent(Event:new(name, ...)) end
 function BookMenu:compose()
     local W, M, ui = self.W, self.M, self.ui
     local y = px(56)
+    self.strip = {}
     -- Home, the title, and how far
     self:rect(M, y, px(230), px(84), self.SLATE, 42)
     self:icon("i-home", M + px(48), y + px(42), 46, 255)
@@ -72,8 +73,8 @@ function BookMenu:compose()
         self:chips(M, y, W - 2 * M, list, ui.zooming and ui.zooming.zoom_mode, "zoom")
         y = y + px(100)
     end
-    if Light.has() then self:icon("i-light", M + px(24), y + px(44), 48, 0x44); self:slider(M + px(84), y + px(44), W - 2 * M - px(84), Light.get(), Light.max(), "light"); y = y + px(96) end
-    if Light.warms() then self:icon("i-warm", M + px(24), y + px(44), 48, 0x44); self:slider(M + px(84), y + px(44), W - 2 * M - px(84), Light.warmth(), 10, "warmth"); y = y + px(96) end
+    if Light.has() then self:icon("i-light", M + px(24), y + px(44), 48, 0x44); self.strip.light = y - px(6); self:steps(M + px(84), y + px(44), W - 2 * M - px(84), Light.get(), "light"); y = y + px(96) end
+    if Light.warms() then self:icon("i-warm", M + px(24), y + px(44), 48, 0x44); self.strip.warmth = y - px(6); self:steps(M + px(84), y + px(44), W - 2 * M - px(84), Light.warmth(), "warmth"); y = y + px(96) end
     if self.flows then
         self:text(_("Use this look for every book"), M, y + px(56), 34, { color = self.GREY }); self:hit(0, y, W * 0.55, px(90), "always")
     end
@@ -111,7 +112,8 @@ function BookMenu:tapped(what, arg, ges)
     elseif what == "goto" then
         self.app.jumped = true
         if ui.link then ui.link:addCurrentLocationToStack() end
-        self:send("GotoPage", 1 + Page.slid(arg, ges))
+        local along = (ges.pos.x - arg.from) / arg.long * arg.max
+        self:send("GotoPage", 1 + math.max(0, math.min(arg.max, math.floor(along + 0.5))))
     elseif what == "chapter" then
         local now = ui:getCurrentPage()
         local to = ui.toc and (arg > 0 and ui.toc:getNextChapter(now) or arg < 0 and ui.toc:getPreviousChapter(now))
@@ -129,15 +131,18 @@ function BookMenu:tapped(what, arg, ges)
         if face then self:send("SetFont", face) end
     elseif what == "zoom" then
         if arg == "way" then self:send("ToggleReadingOrder") else self:send("SetZoomMode", arg) end
-    elseif what == "light" then Light.set(Page.slid(arg, ges))
-    elseif what == "warmth" then Light.setWarmth(Page.slid(arg, ges))
+    elseif what == "light" then Light.set(arg)
+    elseif what == "warmth" then Light.setWarmth(arg)
     elseif what == "always" then
         local s = G_reader_settings
         s:saveSetting("copt_font_size", c.font_size); s:saveSetting("copt_line_spacing", c.line_spacing); s:saveSetting("copt_h_page_margins", c.h_page_margins)
         if ui.font and ui.font.font_face then s:saveSetting("cre_font", ui.font.font_face) end
         UIManager:show(require("ui/widget/infomessage"):new{ text = _("New books will look like this one."), timeout = 2 })
     elseif what == "koreader" then self:shut(); self.app:openMenu() return end
-    if self.bb then self:refresh() end
+    local y = self.strip and self.strip[what]
+    if self.bb then
+        if y then self:refresh(0, y, self.W, px(100)) else self:refresh() end
+    end
 end
 
 return BookMenu

@@ -40,8 +40,8 @@ function More:rows()
     local function open(what) return function(p) p.app:go("setup", { what = what }) end end
     local list, battery, status = {}, Power.now(), self.app:status()
     local function add(r) list[#list + 1] = r end
-    if Light.has() then add{ icon = "i-light", text = _("Light"), slide = Light.get(), max = Light.max(), set = Light.set } end
-    if Light.warms() then add{ icon = "i-warm", text = _("Warmth"), slide = Light.warmth(), max = 10, set = Light.setWarmth } end
+    if Light.has() then add{ icon = "i-light", text = _("Light"), steps = Light.get, set = Light.set } end
+    if Light.warms() then add{ icon = "i-warm", text = _("Warmth"), steps = Light.warmth, set = Light.setWarmth } end
     add{ icon = "i-calendar", text = _("Calendar"), note = _("How the month looks"), go = open("calendar") }
     add{ icon = "i-size", text = _("Reading"), note = _("Text, margins, page turns"), go = open("reading") }
     add{ icon = "i-moon", text = _("Sleep"), note = _("When it sleeps, and what it shows then"), go = open("sleep") }

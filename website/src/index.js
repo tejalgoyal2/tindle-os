@@ -12,6 +12,7 @@ const STAY = 90 * 864e5;              // a browser stays signed in this long aft
 const json = (data, status = 200, headers = {}) =>
   Response.json(data, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
 const no = (status, error) => json({ error }, status);
+const HEX16 = /^[0-9a-f]{16}$/;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 const token = () => hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -21,6 +22,25 @@ const APP = (() => {
   const all = new Uint8Array(pack), end = all.indexOf(10);
   return { ...JSON.parse(new TextDecoder().decode(all.subarray(0, end))), bytes: all.subarray(end + 1) };
 })();
+
+// What the Kindle may say about itself: these names only, each held to its kind and range.
+const whole = (lo, hi) => (x) => (Number.isFinite(x) && x >= lo && x <= hi ? Math.floor(x) : undefined);
+const number = (lo, hi) => (x) => (Number.isFinite(x) && x >= lo && x <= hi ? x : undefined);
+const flag = (x) => (typeof x === "boolean" ? x : undefined);
+const words = (most) => (x) => (typeof x === "string" && x ? x.slice(0, most) : undefined);
+const count = whole(0, 1e6);
+const DEVICE = {
+  w: whole(1, 1e4), h: whole(1, 1e4), battery: whole(0, 100), charging: flag, days: number(0, 1000), hours: number(0, 1e4),
+  free: whole(0, 1e13), size: whole(0, 1e13), memory: whole(0, 1e12), ram: whole(0, 1e12), ramfree: whole(0, 1e12),
+  temp: whole(-50, 120), light: whole(0, 10), warmth: whole(0, 10), night: flag, up: whole(0, 1e9),
+  model: words(40), reader: words(40), lean: whole(0, 1000), build: whole(1, 1e9), problem: words(600),
+  reading: (x) => (typeof x === "string" && /^\w{16}$/.test(x) ? x : undefined),
+  have: (x) => (x && typeof x === "object" ? { books: count(x.books), manga: count(x.manga), articles: count(x.articles) } : undefined),
+};
+const deviceFrom = (d) => Object.fromEntries(Object.entries(DEVICE).map(([k, ok]) => [k, ok(Object.hasOwn(d, k) ? d[k] : undefined)]).filter(([, v]) => v !== undefined));
+
+// The covers chosen in a manga setting.
+const frontsIn = (data) => new Set(Object.values(data?.fronts ?? {}).filter((id) => typeof id === "string" && HEX16.test(id)));
 
 export default {
   fetch(request, env) {
@@ -33,8 +53,8 @@ export default {
     }
     if (url.pathname === "/release") return release(env);
     if (!url.pathname.startsWith("/api/")) {
-      // The front door shows everybody the homepage, and takes whoever has signed in here straight to their own.
-      if (url.pathname === "/" && !url.search && /(?:^|; )tindle=\w{64}/.test(request.headers.get("cookie") ?? "")) return new Response(null, { status: 302, headers: { location: "/my", "cache-control": "no-store" } });
+      // For now the site is for its owner: the front door goes to /my. The homepage is at /?home.
+      if (url.pathname === "/" && !url.searchParams.has("home")) return new Response(null, { status: 302, headers: { location: "/my", "cache-control": "no-store" } });
       return env.ASSETS.fetch(request);
     }
     return env.BOX.get(env.BOX.idFromName("mine")).fetch(request);
@@ -127,6 +147,7 @@ export class Box extends DurableObject {
         if (did("GET", "kindle", "books")) return d === "cover" ? this.sendCover(c) : this.sendBook(c);
         if (did("GET", "kindle", "pictures")) return this.sendPicture(c);
         if (did("PUT", "kindle", "covers")) return await this.addCover(request, c, "b:" + c);
+        if (did("GET", "kindle", "covers")) return this.sendFront(c);
         if (did("GET", "kindle", "app")) return this.sendApp(c);
         if (did("GET", "kindle", "look")) return this.sendLook(c);
         if (request.method === "POST" && b === "books" && url.pathname.endsWith("/got")) return this.gotBook(c);
@@ -154,7 +175,8 @@ export class Box extends DurableObject {
       if (did("POST", "books") && !b) return await this.startBook(request);
       if (did("GET", "books") && c === "cover") return this.sendCover(b);
       if (did("PUT", "books") && c === "cover") return await this.addCover(request, b);
-      if (did("GET", "covers")) return this.sendCover("b:" + b);
+      if (did("GET", "covers")) return this.sendFront(b);
+      if (did("PUT", "covers")) return await this.addFront(request, b);
       if (did("GET", "pictures")) return this.sendPicture(b);
       if (did("POST", "pictures")) return await this.addPicture(request, url);
       if (did("DELETE", "pictures")) { this.sql.exec("DELETE FROM picture WHERE id = ?", b); return json(this.about()); }
@@ -201,6 +223,7 @@ export class Box extends DurableObject {
     await this.right(request, "pair");
     const key = token();
     this.sql.exec("DELETE FROM pass WHERE who = 'kindle'"); // one Kindle, one key
+    this.note("device", null); // and nothing is known about the new one yet
     this.sql.exec("INSERT INTO pass VALUES (?, 'kindle', ?, NULL)", await sha(key), Date.now());
     return json({ key });
   }
@@ -216,8 +239,13 @@ export class Box extends DurableObject {
       // Events (e) only ever come from the calendar link.
       if (!/^[tmhwrsb]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 12000 || data[0] !== "{") continue;
       const at = Math.min(Math.floor(c.at), limit);
-      const old = this.one("SELECT at FROM record WHERE key = ?", c.key);
+      const old = this.one("SELECT at, data FROM record WHERE key = ?", c.key);
       if (old && old.at > at) continue;
+      // A picture of your own that the manga setting lets go of is deleted.
+      if (c.key === "s:manga" && old) {
+        const kept = frontsIn(c.data);
+        for (const id of frontsIn(JSON.parse(old.data))) if (!kept.has(id)) this.sql.exec("DELETE FROM cover WHERE book = ?", "f:" + id);
+      }
       this.sql.exec("INSERT OR REPLACE INTO record VALUES (?, ?, ?, ?)", c.key, at, ++rev, data);
       mine.set(c.key, rev);
     }
@@ -236,6 +264,7 @@ export class Box extends DurableObject {
       calendar: this.note("calendar"),
       pictures: this.sql.exec("SELECT id, name, size, at FROM picture ORDER BY at DESC").toArray(),
       device: this.note("device"),
+      power: this.note("power") ?? [],
       covers: this.sql.exec("SELECT substr(book, 3) AS id FROM cover WHERE book LIKE 'b:%'").toArray().map((c) => c.id),
       build: APP.build,
     };
@@ -246,13 +275,23 @@ export class Box extends DurableObject {
     await this.refreshCalendar();
     const reply = this.merge(body);
     this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), me.hash);
-    const n = (x) => (Number.isFinite(x) && x > 0 ? Math.floor(x) : undefined);
-    if (body.device) this.note("device", { w: n(body.device.w), h: n(body.device.h), free: n(body.device.free), battery: n(body.device.battery), build: n(body.device.build), reading: /^\w{16}$/.test(body.device.reading) ? body.device.reading : undefined, problem: typeof body.device.problem === "string" ? body.device.problem.slice(0, 600) : undefined });
+    if (body.device && typeof body.device === "object") {
+      const device = deviceFrom(body.device);
+      this.note("device", device);
+      this.powerNow(device.battery);
+    }
     reply.books = this.sql.exec("SELECT id, name, size, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state = 'waiting' ORDER BY series, number, at").toArray();
     reply.pictures = this.sql.exec("SELECT id, size FROM picture").toArray();
     reply.build = APP.build;
     reply.looks = Object.fromEntries(Object.entries(APP.looks).map(([id, l]) => [id, l.sha]));
     return json(reply);
+  }
+
+  // The battery as it was at past syncs, for the line on the website: one in half an hour, 120 at most.
+  powerNow(battery) {
+    const past = this.note("power") ?? [], now = Date.now();
+    if (battery === undefined || (past.length && now - past.at(-1).at < 18e5)) return;
+    this.note("power", [...past, { at: now, battery }].slice(-120));
   }
 
   async setCalendar(request) {
@@ -373,6 +412,21 @@ export class Box extends DurableObject {
     const known = record ? this.one("SELECT 1 FROM record WHERE key = ?", record) : this.one("SELECT 1 FROM book WHERE id = ?", id);
     if (!data || !known) return no(400, "That cover doesn't fit.");
     this.sql.exec("INSERT OR REPLACE INTO cover VALUES (?, ?)", record ?? id, data);
+    return json({});
+  }
+  // A cover is found under its book, or among your own.
+  sendFront(id) { return this.picture(this.one("SELECT data FROM cover WHERE book IN (?, ?)", "b:" + id, "f:" + id)); }
+  // Your own picture for a manga, under an id the website made up.
+  async addFront(request, id) {
+    const data = await this.pictureFrom(request, 6e5);
+    if (!data || !HEX16.test(id)) return no(400, "That cover doesn't fit.");
+    const own = () => this.one("SELECT COUNT(*) AS n FROM cover WHERE book LIKE 'f:%'").n;
+    if (own() >= 60) { // first let go of any that were uploaded and never chosen
+      const used = frontsIn(JSON.parse(this.one("SELECT data FROM record WHERE key = 's:manga'")?.data ?? "null"));
+      for (const { book } of this.sql.exec("SELECT book FROM cover WHERE book LIKE 'f:%'").toArray()) if (!used.has(book.slice(2))) this.sql.exec("DELETE FROM cover WHERE book = ?", book);
+      if (own() >= 60) return no(507, "That's sixty covers of your own. Change one first.");
+    }
+    this.sql.exec("INSERT OR REPLACE INTO cover VALUES (?, ?)", "f:" + id, data);
     return json({});
   }
   async addPicture(request, url) {
