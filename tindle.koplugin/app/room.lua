@@ -126,6 +126,7 @@ function Room.show(ui, file)
     local how = ui.document and ui.document.sw_dithering and "ditherblitFrom" or "blitFrom" -- as KOReader will do it
     bb[how](bb, tile.bb, math.floor((W - w) / 2), math.floor((H - h) / 2), 0, 0, w, h)
     if it.count > 1 then Line.draw(bb, 0, 0, (it.page - 1) / (it.count - 1), ui.view and ui.view.inverse_reading_order) end
+    if it.count > 1 and ui.view and ui.view.tindle_number then Line.number(bb, 0, 0, it.page, it.count) end
     screen:refreshPartial(0, 0, W, H)
     return true
 end

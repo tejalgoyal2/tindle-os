@@ -294,17 +294,17 @@ export function koreader(o) {
       document: new Host({ file, configurable: look, getPageCount: () => (manga ? 3 : pages.length), ...(manga && { renderPage: nothing, getNativePageDimensions: () => T({ w: W, h: H }), whole: () => { const bb = new Bitmap(W, H); bb.d.fill(255); draw.manga?.(bb, page, about, letters, wide); return bb; } }) }), doc_props: new Host({ display_title: about.title ? bytes(about.title) : undefined, authors: about.by && bytes(about.by) }), font: new Host({ font_face: face }),
       toc: new Host({ getTocTitleByPage: () => about.chapter && bytes(about.chapter), getNextChapter: () => pages.length, getPreviousChapter: () => 1 }), getCurrentPage: () => page,
       menu: new Host({ registerToMainMenu: nothing, onShowMenu: manager.menu.onShowMenu, onTapShowMenu: nothing }), config: new Host({ onShowConfigMenu: nothing }), status: new Host({ onEndOfBook: nothing }),
-      view: new Host({ registerViewModule: (_, _name, m) => { m.put("ui", ui); extra.push(m); }, inverse_reading_order: manga && (() => { const it = first(get(G.require("tindle/library"), "find")(file)); return !it || !get(it, "series") || is(first(get(G.require("tindle/series"), "backwards")(get(it, "series")))); })() }), zooming: new Host({ zoom_mode: "page", getZoom: () => 1, setZoom: nothing, current_page: 1 }), highlight: new Host({ onHold: nothing }), dictionary: manager.dictionary,
+      view: new Host({ footer_visible: true, registerViewModule: (_, _name, m) => { m.put("ui", ui); extra.push(m); }, inverse_reading_order: manga && (() => { const it = first(get(G.require("tindle/library"), "find")(file)); return !it || !get(it, "series") || is(first(get(G.require("tindle/series"), "backwards")(get(it, "series")))); })() }), zooming: new Host({ zoom_mode: "page", getZoom: () => (ui.view.footer_visible ? 0.98 : 1), setZoom: () => { ui.zooming.zoom = first(fn(ui.zooming, "getZoom")(ui.zooming)); }, current_page: 1 }), highlight: new Host({ onHold: nothing }), dictionary: manager.dictionary,
       covers_fullscreen: true,
       paintTo: (_, bb) => {
         Bitmap.prototype.fill(bb, { a: 255 });
-        const small = { family: "Text", px: round(28 * k) }, big = { family: "Display", px: round(34 * k) }, foot = manga ? `${page} of 3` : `${page} of ${pages.length}`;
+        const small = { family: "Text", px: round(28 * k) }, big = { family: "Display", px: round(34 * k) }, foot = `${page} of ${pages.length}`;
         if (manga) { draw.manga?.(bb, page, about, letters, wide); } else {
           const { f, side, high } = lay();
           if (page === 1 && about.chapter) letters(bb, about.chapter, big, (W - wide(about.chapter, big)) / 2, 62 * k, 90);
           (pages[page - 1] ?? []).forEach((l, i) => letters(bb, l.s, f, side, 110 * k + i * high + f.px * 0.8, 20));
         }
-        letters(bb, foot, small, (W - wide(foot, small)) / 2, H - 34 * k, 110);
+        if (!manga) letters(bb, foot, small, (W - wide(foot, small)) / 2, H - 34 * k, 110);
         for (const m of extra) fn(m, "paintTo")(m, bb, 0, 0);
       },
       handleEvent: (_, e) => {

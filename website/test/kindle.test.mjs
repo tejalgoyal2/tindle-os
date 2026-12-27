@@ -48,6 +48,12 @@ k.go("shelves"); k.syncNow(); step(6000); fine("a sync");
 const top = () => k.UI.getTopmostVisibleWidget(), is = (name) => assert.ok(k.page()?.it?.raw?.(name) !== undefined, "expected " + name), press = (what, arg) => { const h = [...get(k.page().it, "hits").a].reverse().find((x) => get(x, "what") === what && (arg === undefined || get(x, "arg") === arg)); assert.ok(h, "nothing to tap: " + what); k.gesture("tap", get(h, "x") + get(h, "w") / 2, get(h, "y") + get(h, "h") / 2 + (get(k.page().it, "lift") ?? 0)); step(400); fine(what); };
 const mangas = [...k.files.keys()].filter((f) => f.endsWith(".cbz")).sort(); assert.ok(mangas.length > 1, "there is manga to read");
 k.go("home"); step(300); k.open(mangas[0]); step(4000); fine("a manga"); const reading = top(); const page = () => reading.getCurrentPage(); assert.equal(k.page(), undefined, "only the book");
+// The page has the whole screen: KOReader's strip for the page number is gone, a small one sits in the corner.
+{
+  const inked = () => { k.UI.setDirty(k.UI, reading, "full"); step(400); let n = 0; for (let y = H - 20; y < H - 5; y++) for (let x = W - 50; x < W; x++) if (k.screen.d[y * W + x] < 250) n++; return n; }, own = k.G.G_reader_settings.data;
+  assert.equal(reading.zooming.zoom, 1, "a page made for the screen isn't shrunk"); assert.equal(reading.view.footer_visible, false); assert.ok(inked() > 5, "its number is in the corner");
+  own.put("reader_footer_mode", 0); assert.equal(inked(), 0, "and can be switched off"); own.put("reader_footer_mode", 1); assert.ok(inked() > 5); fine("the page number");
+}
 k.gesture("hold", W * 0.8, H * 0.7); step(300); fine("looking closer"); is("mapw");
 k.gesture("hold_pan", W * 0.6, H * 0.6, undefined, { start_pos: { x: W * 0.8, y: H * 0.7 }, relative: { x: -W * 0.2, y: -H * 0.1 } }); k.gesture("hold_release", W * 0.6, H * 0.6); step(300);
 const spot = () => { const s = get(k.page().it, "now"); return [get(s, "x"), get(s, "y")]; }, map = () => { const m = get(k.page().it, "map"); return [get(m, "x"), get(m, "y")]; };

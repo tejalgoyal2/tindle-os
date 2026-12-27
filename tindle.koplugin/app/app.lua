@@ -543,7 +543,12 @@ function App:pictures()
     Picture.put(ui.document, crisp)
     local theirs = zooming.getZoom
     zooming.tindle_kept = theirs
+    -- The whole screen is for the page. KOReader keeps a strip free while its page number shows, and a page
+    -- made for this screen would shrink to fit above it. Ours sits in a corner (line.lua).
+    local function whole() if ui.view then ui.view.footer_visible, ui.view.tindle_number = false, true end end
+    whole()
     zooming.getZoom = function(...)
+        whole()
         local zoom, wide, high = theirs(...)
         return zoom and Picture.snap(zoom), wide, high
     end

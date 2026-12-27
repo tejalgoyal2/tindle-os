@@ -6,7 +6,8 @@ import { picks } from "./features.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 let state, shown, title = "", at = { x: 0.5, y: 0.5 }, asked = false, fill = true, on = null;
-let img = null; // the picture being placed: { big, small }, each { g, w, h }
+let img = null; // the picture being placed: { big, small }, each { g, w, h }; `exact` when it has the screen's
+// size, so nothing is cut off or resized; `made` when it's in the sixteen greys too, like a manga page from a converter
 let drawer = null; // prints.js, once it's here
 // The controls go in whole steps; this is what a step means to the picture.
 const STEP = { zoom: (v) => 1 + v * 0.3, light: (v) => v / 5, contrast: (v) => v / 10 };
@@ -20,7 +21,11 @@ const pixels = (source, w, h, most) => {
   x.imageSmoothingQuality = "high"; x.drawImage(source, 0, 0, W, H);
   return { g: lightness(x.getImageData(0, 0, W, H).data, W * H), w: W, h: H };
 };
-const greysAt = (p, w, h) => fitted(p.g, p.w, p.h, w, h, { fill, zoom: knob("zoom"), at, light: knob("light"), contrast: knob("contrast") });
+const greysAt = (p, w, h) => {
+  const zoom = fill ? knob("zoom") : 1, light = knob("light"), contrast = knob("contrast");
+  if (img.made && p.w === w && p.h === h && zoom === 1 && !light && !contrast) return Uint8Array.from(p.g, (v) => Math.round(v / 17)); // dot for dot
+  return fitted(p.g, p.w, p.h, w, h, { fill, zoom, at, light, contrast, trim: !img.exact, levels: !img.made });
+};
 
 function show(g, label, own = false) {
   const c = $("#wall"), out = new ImageData(c.width, c.height);
@@ -44,10 +49,11 @@ function drawFit() {
 async function open(file) {
   const problem = $("#wall-part .problem");
   problem.textContent = "";
-  try { const b = await createImageBitmap(file); img = { big: pixels(b, b.width, b.height, 4000), small: pixels(b, b.width, b.height, 1300) }; b.close(); } catch { problem.textContent = "That picture couldn't be opened."; return; }
   const [w, h] = full();
+  try { const b = await createImageBitmap(file); img = { big: pixels(b, b.width, b.height, 4000), small: pixels(b, b.width, b.height, 1300), exact: b.width === w && b.height === h }; b.close(); } catch { problem.textContent = "That picture couldn't be opened."; return; }
+  img.made = img.exact && img.big.g.every((v) => Math.abs(v - Math.round(v / 17) * 17) < 0.6);
   title = file.name.replace(/\.\w+$/, ""); at = { x: 0.5, y: 0.5 }; fill = true;
-  $("#tune").disabled = false; $("#tune [name=zoom]").value = 0; $("#tune [name=light]").value = 0; $("#tune [name=contrast]").value = 2;
+  $("#tune").disabled = false; $("#tune [name=zoom]").value = 0; $("#tune [name=light]").value = 0; $("#tune [name=contrast]").value = img.made ? 0 : 2;
   $("#wall-size").textContent = `Made for your Kindle's screen: ${w} × ${h}, sixteen greys.`;
   drawFit(); preview();
 }
@@ -135,7 +141,7 @@ export const wallpapers = {
     $("#tune").oninput = preview; $("#save-wall").onclick = save; $("#drop-wall").onclick = () => { clear(); shown(false); };
     const move = (dx, dy) => {
       if (!img || on !== "own" || !fill) return;
-      const p = inside(edges(img.small.g, img.small.w, img.small.h), img.small.w, img.small.h), k = Math.max(c.width / p.w, c.height / p.h) * knob("zoom"), sx = p.w * k - c.width, sy = p.h * k - c.height, keep = (v) => Math.min(1, Math.max(0, v));
+      const { g, w, h } = img.small, p = img.exact ? { w, h } : inside(edges(g, w, h), w, h), k = Math.max(c.width / p.w, c.height / p.h) * knob("zoom"), sx = p.w * k - c.width, sy = p.h * k - c.height, keep = (v) => Math.min(1, Math.max(0, v));
       at = { x: sx > 1 ? keep(at.x - dx / sx) : 0.5, y: sy > 1 ? keep(at.y - dy / sy) : 0.5 }; preview();
     };
     c.onpointerdown = (e) => { if (on === "own") c.setPointerCapture(e.pointerId); };

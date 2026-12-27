@@ -136,6 +136,8 @@ assert.deepEqual([tagName("  To   read "), tagName("a|b"), tagName("a:b"), tagNa
   const full = Float32Array.from({ length: w * h }, (_, i) => (i * 31) % 256); assert.deepEqual({ ...edges(full, w, h), tone: 0 }, { x: 0, y: 0, w, h, tone: 0 }, "a picture without a border keeps all of itself");
   const blank = edges(new Float32Array(w * h).fill(255), w, h); assert.ok(blank.w > w / 2 && blank.h > h / 2, "an empty page is still a page");
   for (const fill of [true, false]) { const out = fitted(g, w, h, 127, 170, { fill, contrast: 0.2 }); assert.equal(out.length, 127 * 170); assert.ok(out.every((v) => v >= 0 && v <= 15)); }
+  const made = Float32Array.from({ length: w * h }, (_, i) => 17 * ((i * 7) % 16)), same = fitted(made, w, h, w, h, { trim: false, levels: false }); assert.ok(same.every((v, i) => Math.abs(v * 17 - made[i]) <= 17), "the screen's own size: every pixel stays where it is");
+  const half = fitted(Float32Array.from({ length: w * h }, (_, i) => (i % w < 200 ? 121 : 255)), w, h, w, h, { trim: false, levels: false }); assert.ok(half.every((v, i) => i % w < 200 || v === 15), "no stray dots on white");
   const flat = resize(new Float32Array(90 * 70).fill(99), 90, 70, { x: 0, y: 0, w: 90, h: 70 }, 31, 200); assert.ok(flat.every((v) => Math.abs(v - 99) < 0.01), "an even grey stays even, smaller and bigger");
   const t = tones(Float32Array.from({ length: 1000 }, (_, i) => 60 + (i % 100)), {}); assert.ok(Math.min(...t) < 0.3 && Math.max(...t) > 14.7, "stretched from ink to paper");
 }

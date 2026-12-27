@@ -76,13 +76,13 @@ export function tones(g, { contrast = 0, light = 0, levels = true, top = 15 } = 
 }
 
 // Sixteen greys. Each pixel's rounding error goes on to its neighbours, turning at every row so no
-// streaks form.
+// streaks form. What is black or white already stays clean: no stray dots in a sky or on paper.
 function dither(g, w, h) {
-  const out = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h), was = g.slice();
   for (let y = 0; y < h; y++) {
     const d = y % 2 ? -1 : 1;
     for (let c = 0, x = d > 0 ? 0 : w - 1; c < w; c++, x += d) {
-      const i = y * w + x, v = Math.min(15, Math.max(0, Math.round(g[i]))), e = g[i] - v, ahead = x + d >= 0 && x + d < w, behind = x - d >= 0 && x - d < w;
+      const i = y * w + x, clean = was[i] >= 14.65 ? 15 : was[i] <= 0.35 ? 0 : -1, v = clean < 0 ? Math.min(15, Math.max(0, Math.round(g[i]))) : clean, e = clean < 0 ? g[i] - v : 0, ahead = x + d >= 0 && x + d < w, behind = x - d >= 0 && x - d < w;
       out[i] = v;
       if (ahead) g[i + d] += e * 7 / 16;
       if (y + 1 < h) { if (behind) g[i + w - d] += e * 3 / 16; g[i + w] += e * 5 / 16; if (ahead) g[i + w + d] += e / 16; }
@@ -96,9 +96,9 @@ export const toGreys = (rgba, w, h, how) => dither(tones(lightness(rgba, w * h),
 
 // A picture made for one screen: every pixel of the answer is one pixel of the Kindle's, so nothing
 // scales it again over there. `fill` covers the whole screen, at `zoom` and centred on `at`; otherwise
-// all of it shows. Either way without the empty border it came with.
-export function fitted(g, w, h, W, H, { fill = true, zoom = 1, at = { x: 0.5, y: 0.5 }, ...how } = {}) {
-  const box = edges(g, w, h);
+// all of it shows. Either way without the empty border it came with, unless `trim` is off.
+export function fitted(g, w, h, W, H, { fill = true, zoom = 1, at = { x: 0.5, y: 0.5 }, trim = true, ...how } = {}) {
+  const box = trim ? edges(g, w, h) : { x: 0, y: 0, w, h, tone: 255 };
   if (fill) {
     const { x, y, w: iw, h: ih } = inside(box, w, h), k = Math.max(W / iw, H / ih) * zoom, bw = W / k, bh = H / k;
     return dither(tones(resize(g, w, h, { x: x + (iw - bw) * at.x, y: y + (ih - bh) * at.y, w: bw, h: bh }, W, H), how), W, H);

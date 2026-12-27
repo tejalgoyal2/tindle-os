@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- Manga pages get the whole screen. KOReader kept a strip free for its page number and shrank every page a little to make room, which softened pages made for this screen and kept the next chapter from opening without a loading note. The number is now small, in the bottom corner.
+- Wallpapers: a picture that already has the screen's size, like a page of a manga, isn't cut or resized any more. White and black areas stay free of stray dots.
+
 ## 2.0
 
 Reading manga
