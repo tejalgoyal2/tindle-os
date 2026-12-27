@@ -1,4 +1,5 @@
--- A year of small squares for your reading and for every habit, a column per week, ending with this one.
+-- Your habits, two ways: the last two weeks as boxes you can tick, or a year of small squares, a column per
+-- week, ending with this one. Your reading comes first in both.
 local Blitbuffer = require("ffi/blitbuffer")
 local Page = require("tindle/page")
 local Scene = require("tindle/scene")
@@ -7,6 +8,8 @@ local _ = require("gettext")
 local px = Page.px
 
 local Habits = Page:extend{ place = "habits", first = 1 }
+local DAYS = 14
+local function view() return Store.file:readSetting("habits_view") == "year" and "year" or "weeks" end
 local TONES = { Blitbuffer.Color8(0xBB), Blitbuffer.Color8(0x88), Blitbuffer.Color8(0x55), Blitbuffer.Color8(0x22) }
 
 function Habits:setup()
@@ -56,7 +59,14 @@ function Habits:compose()
         self:text(tostring(f[2]), x + px(70), y + px(56), 74, { face = "display" })
         self:text(f[3], x, y + px(112), 29, { color = self.GREY, width = w - px(16) })
     end
-    y = y + px(196)
+    y = y + px(140)
+    self:chips(M, y, W / 2, { { _("Two weeks"), "weeks" }, { _("The year"), "year" } }, view(), "view")
+    local rw = self:text(_("Your reading"), W - M - px(44), y + px(47), 36, { align = "right" })
+    self:icon("i-right", W - M - px(16), y + px(36), 34)
+    self:hit(W - M - rw - px(70), y - px(8), rw + px(70) + M, px(88), "pace")
+    y = y + px(98)
+    if view() == "weeks" then return self:weeks(y, habits) end
+    y = y + px(42)
     self:text(_("Reading"), M, y, 44)
     y = y + px(28)
     y = y + self:grid(y, function(day)
@@ -99,6 +109,74 @@ function Habits:compose()
     end
 end
 
-function Habits:tapped(_what, room) self.first = self.first + room; self:refresh(0, px(300), self.W, self.H - Page.NAV - px(300)) end
+-- Two weeks: a box for each day, today on the right. Tap one to tick it, or to take that back.
+function Habits:weeks(y, habits)
+    local W, M = self.W, self.M
+    local w, short = (W - 2 * M) / DAYS, px(74)
+    local days = { unpack(self.days, #self.days - DAYS + 1) }
+    for i, day in ipairs(days) do
+        local yy, mm, dd = Store.parse(day)
+        local x, here = M + (i - 0.5) * w, i == DAYS
+        self:text(os.date("%a", os.time{ year = yy, month = mm, day = dd, hour = 12 }):sub(1, 2), x, y + px(26), 26, { align = "center", color = self.GREY })
+        self:text(tostring(dd), x, y + px(58), 30, { align = "center", bold = here, color = not here and self.GREY })
+    end
+    y = y + px(78)
+    local function boxes(top, draw) for i, day in ipairs(days) do draw(day, M + (i - 1) * w + (w - short) / 2, top, i == DAYS) end end
+    local function name(text, says, top)
+        local right = W - M
+        if says then right = right - self:text(says, right, top + px(42), 30, { align = "right", color = self.GREY }) - px(30) end
+        self:text(text, M, top + px(42), 40, { width = right - M })
+        return top + px(60)
+    end
+    local high, bottom = px(60) + short + px(22), self.H - Page.NAV - px(10)
+    -- Reading ticks itself; its boxes say how many minutes.
+    boxes(name(_("Reading"), _("minutes"), y), function(day, x, top, here)
+        local min = Store.reading[day] and math.floor((Store.reading[day].seconds or 0) / 60 + 0.5) or 0
+        local tone = min < 1 and self.MIST or TONES[min < 10 and 1 or min < 25 and 2 or min < 50 and 3 or 4]
+        self:rect(x, top, short, short, tone, 14)
+        if min > 0 then self:text(tostring(min), x + short / 2, top + px(47), min > 99 and 24 or 30, { align = "center", bold = here, color = min >= 10 and self.WHITE }) end
+    end)
+    y = y + high
+    if #habits == 0 then
+        self:para(_("Anything you want to do again and again gets a row here. Add one from Today and choose Every day, or type “gym every mon wed fri” on your website.\n\nHabits with read, sudoku or words in the name tick themselves."), M, y + px(20), W - 2 * M, 40, { color = self.GREY })
+        return
+    end
+    local room = math.max(1, math.floor((bottom - y) / high))
+    if #habits > room then room = math.max(1, math.floor((bottom - y - px(60)) / high)) end
+    if self.first > #habits then self.first = 1 end
+    local to = math.min(#habits, self.first + room - 1)
+    for i = self.first, to do
+        local t = habits[i]
+        local did, due, run = 0, 0, Store.streak(t.id, self.today)
+        for n = #self.days - 29, #self.days do -- the last thirty days, today only once it's done
+            local day = self.days[n]
+            local yes = Store.isDone(t.id, day)
+            if yes then did = did + 1 end
+            if yes or (Store.due(t, day) and day ~= self.today) then due = due + 1 end
+        end
+        local says = (run > 1 and run .. " " .. _("in a row") .. ", " or "") .. did .. " " .. _("of the last") .. " " .. due
+        boxes(name(t.text, due > 0 and says or nil, y), function(day, x, top, here)
+            if Store.isDone(t.id, day) then
+                self:rect(x, top, short, short, self.SLATE, 14)
+                self:icon("i-check", x + short / 2, top + short / 2, 46, 255)
+            elseif Store.due(t, day) then self:frame(x, top, short, short, here and 5 or 2, 14, here and self.INK or self.PALE)
+            else self:rect(x + short / 2 - px(4), top + short / 2 - px(4), px(8), px(8), self.PALE, 4) return end -- not asked for that day
+            self:hit(x - (w - short) / 2, top - px(8), w, short + px(16), "tick", { t.id, day })
+        end)
+        y = y + high
+    end
+    if #habits > room then
+        self:text(to < #habits and (#habits - to) .. " " .. _("more") or _("Back to the first"), W - M, bottom - px(10), 36, { align = "right", color = self.GREY })
+        self:hit(W / 2, bottom - px(64), W / 2, px(72), "more", room)
+    end
+end
+
+function Habits:tapped(what, arg)
+    if what == "pace" then return self.app:go("pace") end
+    if what == "view" then Store.keep("habits_view", arg); self.first = 1
+    elseif what == "tick" then Store.setDone(arg[1], arg[2], not Store.isDone(arg[1], arg[2]))
+    else self.first = self.first + arg end
+    self:refresh(0, px(300), self.W, self.H - Page.NAV - px(300))
+end
 
 return Habits

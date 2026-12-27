@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { demo } from "../public/kindle/demo.js";
 import { Bitmap, koreader } from "../public/kindle/koreader.js";
-import { Host, Multi, Ptr, clock, first, get, toLua } from "../public/kindle/lua.js";
+import { Host, Multi, Ptr, all, clock, first, get, toLua } from "../public/kindle/lua.js";
 import { code, files, lookCode, looks } from "../public/kindle/tindle.js";
 
 // On the Kindle, Tindle draws straight into memory, and one step outside a picture can bring everything
@@ -34,13 +34,15 @@ for (const look of looks) {
   k.look(look.id); step(500);
   for (const hour of [2, 6, 12, 18]) {
     const now = new Date(); clock.offset = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 5) - now;
-    for (const page of ["home", "shelves", "habits", "words", "sudoku", "focus", "music", "claude", "more", "pace"]) { k.go(page); step(400); fine(`${page}, ${look.id}, ${hour}:00`); }
+    for (const page of ["home", "shelves", "habits", "words", "sudoku", "focus", "music", "claude", "more", "pace", "month", "walls"]) { k.go(page); step(400); fine(`${page}, ${look.id}, ${hour}:00`); }
     k.sleep(); step(200); fine(`asleep, ${look.id}`); k.wake(); step(200);
   }
   const tones = new Set(k.screen.d); assert.ok(tones.size > 4 || look.id === "quilt", look.id + " has more than black and white");
 }
 clock.offset = 0;
 for (const what of ["calendar", "reading", "screen", "features", "wireless", "storage", "system", "power"]) { k.go("setup", { what }); step(900); fine("setup, " + what); }
+// Habits both ways, and a tick that can be taken back.
+k.go("habits"); step(300); { const hit = (w) => get(k.page().it, "hits").a.filter((x) => get(x, "what") === w), n = hit("tick").length; assert.ok(n > 14, "boxes to tick"); const tap = (h) => { k.gesture("tap", get(h, "x") + get(h, "w") / 2, get(h, "y") + get(h, "h") / 2); step(300); fine("a tick"); }; const Store = k.G.require("tindle/store"), is = () => get(Store, "isDone")(...get(hit("tick")[13], "arg").a), was = !!first(is()); tap(hit("tick")[13]); assert.notEqual(!!first(is()), was); tap(hit("tick")[13]); assert.equal(!!first(is()), was); tap(hit("view")[1]); assert.equal(hit("tick").length, 0, "the year"); tap(hit("view")[0]); assert.equal(hit("tick").length, n); tap(hit("pace")[0]); assert.equal(k.page().place, "habits"); }
 k.change((kinds) => kinds.raw("t").put("new", toLua({ id: "new", text: "From the website", kind: "todo", day: new Date().toISOString().slice(0, 10), at: 1 }))); step(300); fine("a change from outside");
 k.go("shelves"); k.syncNow(); step(6000); fine("a sync");
 
@@ -48,11 +50,12 @@ k.go("shelves"); k.syncNow(); step(6000); fine("a sync");
 const top = () => k.UI.getTopmostVisibleWidget(), is = (name) => assert.ok(k.page()?.it?.raw?.(name) !== undefined, "expected " + name), press = (what, arg) => { const h = [...get(k.page().it, "hits").a].reverse().find((x) => get(x, "what") === what && (arg === undefined || get(x, "arg") === arg)); assert.ok(h, "nothing to tap: " + what); k.gesture("tap", get(h, "x") + get(h, "w") / 2, get(h, "y") + get(h, "h") / 2 + (get(k.page().it, "lift") ?? 0)); step(400); fine(what); };
 const mangas = [...k.files.keys()].filter((f) => f.endsWith(".cbz")).sort(); assert.ok(mangas.length > 1, "there is manga to read");
 k.go("home"); step(300); k.open(mangas[0]); step(4000); fine("a manga"); const reading = top(); const page = () => reading.getCurrentPage(); assert.equal(k.page(), undefined, "only the book");
-// The page has the whole screen: KOReader's strip for the page number is gone, a small one sits in the corner.
+// The page has the whole screen: KOReader's strip for the page number is gone, ours lies on the page.
 {
-  const inked = () => { k.UI.setDirty(k.UI, reading, "full"); step(400); let n = 0; for (let y = H - 20; y < H - 5; y++) for (let x = W - 50; x < W; x++) if (k.screen.d[y * W + x] < 250) n++; return n; }, own = k.G.G_reader_settings.data;
-  assert.equal(reading.zooming.zoom, 1, "a page made for the screen isn't shrunk"); assert.equal(reading.view.footer_visible, false); assert.ok(inked() > 5, "its number is in the corner");
-  own.put("reader_footer_mode", 0); assert.equal(inked(), 0, "and can be switched off"); own.put("reader_footer_mode", 1); assert.ok(inked() > 5); fine("the page number");
+  assert.equal(reading.zooming.zoom, 1, "a page made for the screen isn't shrunk"); assert.equal(reading.view.footer_visible, false);
+  const ink = (x0, y0, x1, y1) => { let n = 0; for (let y = Math.round(y0); y < y1; y++) for (let x = Math.round(x0); x < x1; x++) if (k.screen.d[y * W + x] < 250) n++; return n; };
+  const line = (v) => { get(k.G.require("tindle/prefs"), "set")("reading", "manga", v); k.UI.setDirty(k.UI, reading, "full"); step(400); fine("the line, " + v); return [ink(0, 0, W, W * 0.033), ink(W * 0.8, H - W * 0.026, W, H)].map((n) => n > 5); };
+  assert.deepEqual(line("off"), [false, false], "nothing on the page"); assert.deepEqual(line("small"), [false, true], "the time and the page in the corner"); assert.deepEqual(line("top"), [true, false], "one line, on top");
 }
 k.gesture("hold", W * 0.8, H * 0.7); step(300); fine("looking closer"); is("mapw");
 k.gesture("hold_pan", W * 0.6, H * 0.6, undefined, { start_pos: { x: W * 0.8, y: H * 0.7 }, relative: { x: -W * 0.2, y: -H * 0.1 } }); k.gesture("hold_release", W * 0.6, H * 0.6); step(300);
@@ -61,7 +64,9 @@ const spot = () => { const s = get(k.page().it, "now"); return [get(s, "x"), get
 for (const [x, y] of [[0, 0], [1, 1], [0, 1], [1, 0]]) { k.gesture("swipe", W / 2, H / 2, "west", { end_pos: { x: W / 2 + (x ? -2 : 2) * W, y: H / 2 + (y ? -2 : 2) * H } }); step(300); fine("a corner"); const [sx, sy] = spot(); assert.ok(sx > 0 && sx < 1 && sy > 0 && sy < 1 && sx > 0.5 === !!x && sy > 0.5 === !!y, "to the corner, not over the edge"); }
 press("step", 1); press("step", 1); press("step", -1); press("map"); k.gesture("tap", W / 2, H / 3); step(300); k.gesture("tap", W / 2, H / 3); step(300); fine("the map comes and goes"); press("close"); assert.equal(top(), reading, "closing is the book again");
 const bar = () => { k.gesture("tap", W / 2, H * 0.95); step(400); fine("the reading bar"); };
-bar(); press("leaf", 1); assert.equal(page(), 2, "the arrow is one page"); press("leaf", -1); press("leaf", 1); press("light", 6); press("flip", "light"); press("flip", "light"); press("whole"); for (const [w, a] of [["flip", "warmth"], ["zoom", "pagewidth"], ["zoom", "page"], ["ink", 2], ["crisp", 2], ["crisp", 1], ["way", false], ["way", true]]) press(w, a);
+bar(); press("leaf", 1); assert.equal(page(), 2, "the arrow is one page"); press("leaf", -1); press("leaf", 1); press("light", 6); press("flip", "light"); press("flip", "light"); press("whole"); press("cover"); press("cover"); for (const [w, a] of [["flip", "warmth"], ["zoom", "pagewidth"], ["zoom", "page"], ["ink", 2], ["crisp", 2], ["crisp", 1], ["way", false], ["way", true]]) press(w, a);
+press("event", "ShowGotoDialog"); step(300); open.at(-1).close(); bar(); { const h = get(k.page().it, "hits").a.find((x) => get(x, "what") === "goto"); k.gesture("tap", get(h, "x") + get(h, "w") * 0.03, get(k.page().it, "lift") + get(h, "y") + 20); step(300); assert.equal(page(), 3, "right to left: the left end is the last page"); } press("return"); assert.equal(page(), 2, "back to where you were before the jump"); press("whole"); press("clean"); step(600); fine("a clean screen"); assert.equal(top(), reading); bar(); press("whole"); press("zoomin"); step(300); is("mapw"); press("close"); assert.equal(top(), reading); bar();
+press("whole"); press("wallpaper"); step(2000); fine("a page kept as wallpaper"); { const kept = [...k.files].filter(([f]) => f.includes("/walls/")); assert.equal(kept.length, 1); assert.deepEqual([kept[0][1].shot.w, kept[0][1].shot.h], [W, H], "as big as the screen"); open.at(-1).close(); } bar();
 press("series"); assert.equal(k.page().place, "shelves", "all its chapters"); press("back"); assert.equal(top(), reading, "back is the same book"); assert.equal(page(), 2, "and the same page");
 bar(); press("series"); press("read"); assert.equal(top(), reading, "so is its big button"); bar(); press("series"); press("go", "home"); step(1500); fine("home from there"); assert.equal(k.page().place, "home", "the bottom row leaves the book");
 k.open(mangas[0]); step(4000); bar(); press("chapter", 1); step(1500); fine("the next chapter"); assert.notEqual(top(), reading); assert.equal(k.page(), undefined, "straight into it"); bar(); press("home"); step(1500); fine("home");
@@ -94,6 +99,29 @@ k.open(mangas[0]); step(4000); bar(); press("chapter", 1); step(1500); fine("the
   assert.equal(one(call(Room, "show", ui, mangas[1])), true, "its first page is up"); assert.equal(shows, 1); assert.ok(k.screen.d[50 * W + 30] < 100 && k.screen.d[50 * W + 50] === 255, "that very page");
   assert.equal(one(call(Room, "show", ui, mangas[1])), false, "once"); call(Room, "forget"); jobs.runInSubProcess = run; loaded.put("document/document", was); loaded.put("document/doccache", undefined); fine("drawing pages");
 }
+// The cover of the volume you're in, found by itself: painted pages are soft, pages of ink and dots aren't.
+{
+  const need = (n) => k.G.require(n), call = (t, n, ...a) => all(get(t, n)(...a)), one = (v) => v[0], Library = need("tindle/library"), Art = need("tindle/art");
+  const page = (f) => { const bb = new Bitmap(900, 1200); for (let y = 0; y < 1200; y++) for (let x = 0; x < 900; x++) bb.d[y * 900 + x] = f(x, y); return bb; };
+  assert.ok(one(call(Art, "soft", page((x, y) => 60 + ((x + y) / 2100) * 140))) > 0.9, "painted"); assert.ok(one(call(Art, "soft", page((x, y) => ((x >> 1) + (y >> 1)) % 2 ? 255 : 90))) < 0.05, "dots"); assert.equal(one(call(Art, "soft", page((x) => (x % 40 < 20 ? 0 : 255)))), 0, "ink");
+  call(Library, "forget"); const s = get(one(call(Library, "scan")), "manga").a.find((m) => get(m, "items").a.length > 12 && get(m, "done") > 4), items = get(s, "items").a, front = () => one(call(Library, "front", s)), now = call(Library, "continue", s)[1];
+  assert.ok(now > 4, "somewhere in the middle"); assert.equal(front(), get(items[0], "id"), "no volumes known: the first chapter");
+  call(Library, "opens", items[2], true); assert.equal(front(), get(items[2], "id")); call(Library, "opens", items[now - 1], true); assert.equal(front(), get(items[now - 1], "id"), "the newest one up to yours");
+  call(Library, "opens", items[now], true); assert.equal(front(), get(items[now - 1], "id"), "not one that's still ahead"); call(Library, "opens", items[now - 1], false); assert.equal(front(), get(items[2], "id"), "you can say it isn't one"); fine("volumes");
+}
+// The wallpapers: look at the one that was kept, have it always, and let it go again.
+{
+  const Sleep = k.G.require("tindle/sleep"), walls = () => all(get(Sleep, "walls")())[0].a, id = walls()[0], notes = (w) => get(k.G.require("tindle/store"), "file").readSetting(get(k.G.require("tindle/store"), "file"), w);
+  k.go("walls"); step(2000); fine("the wallpapers"); press("wall"); step(300); fine("one of them"); press("key", 1); step(1500); fine("always this one"); assert.equal(first(get(Sleep, "pinned")()), id); assert.ok(get(notes("walls_new"), id), "the website hears of it later");
+  press("wall"); step(300); press("key", 2); { const { x, close } = open.at(-1); close(); x.buttons.find((b) => b[0] === "Remove")[1](); } step(1500); fine("removed"); assert.equal(walls().length, 0); assert.equal(first(get(Sleep, "pinned")()), undefined); assert.equal(get(notes("walls_new"), id), undefined, "and never hears of it at all"); assert.equal(k.page().place, "more");
+}
+// Home is the page you chose, and a day in the month opens on Today.
+for (const [page, place] of [["shelves", "shelves"], ["month", "home"], ["home", "home"]]) {
+  get(k.G.require("tindle/prefs"), "set")("start", "page", page); k.go("more"); step(300); k.gesture("swipe", W / 2, H - 10, "north"); step(300); fine("home is " + page); assert.equal(k.page().place, place); assert.equal(get(k.page().it, "start"), page);
+}
+k.go("month"); step(300); { const h = get(k.page().it, "hits").a.filter((x) => get(x, "what") === "day"); assert.ok(h.length >= 28, "a box for every day"); } press("day"); step(300); fine("a day of the month"); assert.equal(get(k.page().it, "start"), "home"); press("month"); step(300); assert.equal(get(k.page().it, "start"), "month"); press("back"); step(300);
+// A cover over the whole screen, and back.
+k.go("shelves"); step(1500); press("take"); step(1500); fine("a book off the shelf"); press("front"); step(2500); fine("its cover, whole"); is("load"); press("back"); step(400); fine("and back"); k.go("home"); step(300);
 // The desk clock, all ways round, and leaving it from each.
 for (let side = 0; side < 4; side++) { k.go("desk"); step(130000); fine("the desk clock, " + side); k.gesture("tap", side % 3 === 0 ? W - 20 : side === 1 ? 20 : W - 20, side % 3 === 0 ? 20 : side === 1 ? 20 : H - 20); step(300); assert.equal(get(k.page().it, "side"), (side + 1) % 3, "it turned"); fine("turned"); k.gesture("tap", W / 2, H / 2); step(300); assert.equal(k.page().place, "more", "and out"); }
 

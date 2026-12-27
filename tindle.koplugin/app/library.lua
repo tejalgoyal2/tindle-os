@@ -194,11 +194,6 @@ function Library.find(file)
     return item
 end
 
--- The front of a series is the cover of its first chapter.
-function Library.firstOf(name)
-    for _, s in ipairs(Library.scan().manga) do if s.name == name then return s.items[1] end end
-end
-
 -- How much room things take: a book, a series or a folder in bytes, and bytes as words.
 function Library.weight(b)
     if not b.items then return b.size or b.rec and b.rec.size or 0 end
@@ -218,14 +213,36 @@ function Library.mangaStyle()
     local style = (Store.settings.manga or {}).style
     return (style == "cover" or style == "spines") and style or "box"
 end
--- The picture for a series: the one you chose, or the first chapter's while that isn't here.
--- Also gives the chosen id, when there is one.
+local tried = {} -- files that were opened for their cover since the start; once is enough, also when it failed
+
+-- Chapters don't say which volume they're from. But the first one of a volume begins with its cover, and a
+-- painted cover is easy to tell from a page of ink (Art.soft). That's noted as `opens` in the chapter's
+-- record, once, when its picture is made; on its card you can say otherwise.
+-- So this is the chapter that carries the cover of the volume you're in.
+function Library.opener(series)
+    local _item, at = Library.continue(series)
+    for i = at, 1, -1 do if series.items[i].rec.opens then return series.items[i] end end
+    return series.items[1]
+end
+-- The chapters that still have to be looked at before that's certain: from yours back to a known one.
+function Library.unsure(series)
+    local out, seen = {}, Store.file:readSetting("looked", {})
+    local _item, at = Library.continue(series)
+    for i = at, math.max(1, at - 14), -1 do
+        local item = series.items[i]
+        if item.rec.opens then break end
+        if not seen[item.id] and not tried[item.id] and item.rec.opens == nil then out[#out + 1] = item end
+    end
+    return out
+end
+-- The picture for a series: the one you chose on the website, or else the cover of the volume you're in.
+-- Gives its id, the chosen id when there is one, and the chapter it would come from otherwise.
 function Library.front(series)
-    local fronts = (Store.settings.manga or {}).fronts
+    local fronts, own = (Store.settings.manga or {}).fronts, Library.opener(series)
     local id = type(fronts) == "table" and fronts[series.name]
-    if not Library.isId(id) then return series.items[1].id end
-    if lfs.attributes(Library.coverFile(id), "mode") == "file" then return id, id end
-    return series.items[1].id, id
+    if not Library.isId(id) then return own.id, nil, own end
+    if lfs.attributes(Library.coverFile(id), "mode") == "file" then return id, id, own end
+    return own.id, id, own
 end
 
 -- The chapter to read next: the one you're in, or the one after the last you finished.
@@ -306,6 +323,7 @@ function Library.toShare()
     for i = 1, 6 do -- every series' first before anyone's second
         for _, s in ipairs(lib.manga) do if s.items[i] then offer(s.items[i]) end end
     end
+    for _, s in ipairs(lib.manga) do offer(Library.opener(s)) end
     for _, item in ipairs(lib.all) do if item.shelf ~= "manga" then offer(item) end end
     return out
 end
@@ -315,13 +333,20 @@ function Library.wasShared(...)
 end
 
 -- Covers and titles we don't have yet, read out of the files in another process, once per file.
-local tried = {}
 function Library.missing(items)
-    local out = {}
+    local out, twice = {}, {}
     for _, item in ipairs(items) do
-        if not tried[item.id] and lfs.attributes(Library.coverFile(item.id), "mode") ~= "file" then out[#out + 1] = item end
+        if not tried[item.id] and not twice[item.id] and lfs.attributes(Library.coverFile(item.id), "mode") ~= "file" then out[#out + 1], twice[item.id] = item, true end
     end
     return out
+end
+-- This chapter begins a volume, or it doesn't.
+function Library.opens(item, yes)
+    local rec = {}
+    for k, v in pairs(Store.books[item.id] or item.rec) do rec[k] = v end
+    rec.opens = yes
+    item.rec = rec
+    Store.put("b", item.id, rec)
 end
 function Library.draw(items, done)
     local ffiutil, Safe = require("ffi/util"), require("tindle/safe")
@@ -339,7 +364,8 @@ function Library.draw(items, done)
                 local props = doc:getProps() or {}
                 found[item.id] = { title = props.title, author = props.authors }
                 local cover = doc:getCoverPageImage()
-                if cover then Art.save(Art.fill(cover, 400, 600, 0), Library.coverFile(item.id)) end
+                if cover and item.shelf == "manga" then found[item.id].soft = Art.soft(cover) end
+                if cover and lfs.attributes(Library.coverFile(item.id), "mode") ~= "file" then Art.save(Art.fill(cover, 400, 600, 0), Library.coverFile(item.id)) end
                 doc:close()
             end)
         end
@@ -352,8 +378,13 @@ function Library.draw(items, done)
         Library.drawing = false
         local ok, found = pcall(json.decode, util.readFromFile(notes) or "")
         os.remove(notes)
+        local seen = Store.file:readSetting("looked", {})
         for _, item in ipairs(ok and items or {}) do
             local new, rec = found[item.id], {}
+            if new and new.soft then
+                seen[item.id], Store.noted = true, true
+                if new.soft > 0.25 and (Store.books[item.id] or item.rec).opens == nil then Library.opens(item, true) end
+            end
             if new and new.title and new.title ~= "" and item.shelf ~= "manga" and new.title ~= item.rec.title then
                 for k, v in pairs(Store.books[item.id] or item.rec) do rec[k] = v end -- it may have been read since
                 rec.title, rec.author = new.title, new.author and new.author:gsub("\n", ", ") or rec.author

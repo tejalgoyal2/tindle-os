@@ -62,7 +62,7 @@ function Facts.device()
     try("h", function() return device().screen:getHeight() end)
     try("battery", function() return power():getCapacity() end)
     try("charging", function() return power():isCharging() and true or false end)
-    out.days, out.hours = now.days, now.hours
+    out.days = now.days
     try("since", function() return tonumber(require("tindle/store").file:readSetting("power_since")) end)
     local got, free, size = pcall(Facts.disk)
     if got then out.free, out.size = free, size end

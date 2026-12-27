@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.1
+
+Home
+- Home opens what you choose: Today, the whole month, or the library.
+- The whole month on one page, a box for every day with its events and to-dos in it. Tap the month's name on Today.
+- The month on Today is smaller, so there is more room for what there is to do. The minutes are gone; the top right has the clock, the battery and the book you're in.
+- Manga stand on their own shelf and no longer under Reading now.
+
+Reading
+- One line on top, the same in books and manga: title, time, page, battery, and a thin bar. The second bar at the bottom is gone. Books and manga can each have the line, only the time and page, or nothing.
+- The next chapter no longer flashes when it opens.
+- The time is in the reading bar. Zoom moved under More, next to All pages, Dark, Clean screen, Cover asleep and Wallpaper. After a jump there is a way back.
+- No more guesses about how long a book will take.
+
+Covers and wallpapers
+- A manga shows the cover of the volume you're in. Tindle finds the chapters that begin a volume by their painted first page; a chapter's card can say otherwise.
+- Tap a cover to see it on the whole screen.
+- The cover of what you're reading can be the sleeping screen, sharp and full size.
+- Any page of a manga can be kept as a wallpaper. All wallpapers are listed under More, and go to the website with the next sync.
+
+Settings
+- Clean screen takes away the shadows of earlier pages: black, white, then the page again.
+- Light and Warmth are switched by their names; the extra switches are gone.
+- Storage shows manga, books, articles and Tindle's own files, not every book.
+- "Start the battery over" is now "Reset battery estimates", at the bottom of System.
+- Habits have a two-week view with boxes to tick, besides the year.
+
+Website
+- Help: what every button and setting does, with a search.
+- The settings and the picture of your Kindle follow all of the above.
+
 ## 2.0.1
 
 - Manga pages get the whole screen. KOReader kept a strip free for its page number and shrank every page a little to make room, which softened pages made for this screen and kept the next chapter from opening without a loading note. The number is now small, in the bottom corner.

@@ -199,10 +199,10 @@ do
     Prefs.tell()
     is(Store.settings.reading.size .. "|" .. Store.settings.reading.at, "22|1", "what it merely has is told with an old date")
     is(Store.settings.sleep.after .. "|" .. Store.settings.sleep.at .. "|" .. Store.settings.sleep.show, "900|500|month", "new questions don't make an old answer newer")
-    is(Store.accept({}, { rev = 5, changes = { { key = "s:reading", at = 900, data = { size = 33, lines = 90, footer = false, line = false, margins = "wide", clean = -4 } } } }), 1, "a choice from the website arrives")
+    is(Store.accept({}, { rev = 5, changes = { { key = "s:reading", at = 900, data = { size = 33, lines = 90, books = "small", manga = "off", margins = "wide", clean = -4 } } } }), 1, "a choice from the website arrives")
     Prefs.apply()
-    is(set.copt_font_size .. "|" .. set.copt_line_spacing .. "|" .. set.reader_footer_mode, "33|90|0", "and KOReader has it")
-    is(set.tindle_line, false, "no line at the bottom, as asked"); is(set.copt_h_page_margins, nil, "nonsense is left alone")
+    is(set.copt_font_size .. "|" .. set.copt_line_spacing .. "|" .. set.copt_status_line .. "|" .. set.reader_footer_mode, "33|90|1|1", "and KOReader has it")
+    is(Store.file:readSetting("manga_line"), "off", "nothing on a manga page, as asked"); is(set.copt_h_page_margins, nil, "nonsense is left alone")
     Store.settings.reading.margins, Store.settings.reading.clean = nil, nil
     Store.accept({}, { rev = 6, changes = { { key = "s:sleep", at = 950, data = { show = "month", after = 300 } } } })
     Prefs.tell() -- came in while an older version was running, which didn't know what to do with it

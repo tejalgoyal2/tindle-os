@@ -2,8 +2,8 @@
 // and the settings, folded, each saying what it's set to. What you pick shows in the picture right away
 // and on the real one with its next sync.
 import { kindle, looks } from "./kindle/screen.js";
-import { mirror, readerOf, SAMPLE } from "./kindle/mirror.js";
-import { get, set as put, toLua } from "./kindle/lua.js";
+import { mirror, ownOf, readerOf, SAMPLE } from "./kindle/mirror.js";
+import { get, toLua } from "./kindle/lua.js";
 import { features, picks as choose, choice } from "./features.js";
 import { make } from "./app.js";
 import { wallpapers } from "./walls.js";
@@ -11,22 +11,24 @@ import { stats } from "./stats.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 const YES = [["On", true], ["Off", false]];
+const SHOWN = [["A line on top", "top"], ["Time and page", "small"], ["Nothing", "off"]];
 // Setting, what it's called, the choices, and what a Kindle does until you choose.
 const READING = [
   ["size", "Text", [["Small", 20], ["Medium", 22], ["Large", 27], ["Huge", 33]], 22], ["lines", "Lines", [["Tight", 90], ["Normal", 100], ["Airy", 120]], 100], ["margins", "Margins", [["Narrow", 10], ["Normal", 20], ["Wide", 50], ["Very wide", 70]], 10],
-  ["line", "Progress line at the bottom", YES, true],
+  ["books", "Books show", SHOWN, "top"], ["manga", "Manga show", SHOWN, "top"],
 ];
 const RARE = [
-  ["footer", "Page number", YES, true], ["dark", "Darker text", [["Off", 0], ["A little", 1], ["More", 2], ["Most", 3]], 0], ["sides", "Next page in books", [["Tap right", "normal"], ["Tap left", "swapped"]], "normal"],
+  ["dark", "Darker text", [["Off", 0], ["A little", 1], ["More", 2], ["Most", 3]], 0], ["sides", "Next page in books", [["Tap right", "normal"], ["Tap left", "swapped"]], "normal"],
   ["words", "Save words I look up", YES, false],
 ];
-const SHOW = [["Surprise me", "mix"], ["Wallpapers", "walls"], ["My month", "month"], ["A line I marked", "line"], ["My book", "cover"]];
+const SHOW = [["Surprise me", "mix"], ["Wallpapers", "walls"], ["My month", "month"], ["A line I marked", "line"], ["Cover of my book", "cover"]];
 const AFTER = [["5 min", 300], ["10 min", 600], ["15 min", 900], ["30 min", 1800], ["1 hour", 3600]];
 const CLEAN = [["page", 1], ["6 pages", 6], ["12 pages", 12], ["30 pages", 30]];
 const MANGA = [["style", "On the shelf", [["Boxes", "box"], ["Covers", "cover"], ["Spines", "spines"]], "box"], ["view", "Chapters", [["List", "list"], ["Covers", "covers"], ["Numbers", "numbers"]], "list"],
   ["rtl", "Pages turn", [["Right to left", true], ["Left to right", false]], true]];
-const PARTS = ["calendar", "reading", "sleep", "manga", "features", "light", "clock", "focus"];
-const VIEWS = [["Today", "home"], ["Library", "shelves"], ["Reading", "book"], ["Asleep", "sleep"]];
+const HOMES = [["Today", "home"], ["The whole month", "month"], ["Library", "shelves"]];
+const PARTS = ["calendar", "reading", "sleep", "manga", "features", "light", "clock", "focus", "start"];
+const VIEWS = [["Today", "home"], ["Month", "month"], ["Library", "shelves"], ["Reading", "book"], ["Asleep", "sleep"]];
 const GROUPS = { "look-part": "home", "read-part": "book", "sleep-part": "sleep", "wall-part": "sleep", "on-part": "home" };
 let state, k = null, turn = 0, showing = "home", over = false, known = "", made = "";
 const plain = (name) => { const { at: _, ...s } = state.book.s.get(name) ?? {}; return s; };
@@ -37,7 +39,7 @@ function show(what) {
   wallpapers.hide(); over = false; showing = what; drawViews();
   if (!k) return;
   if (k.asleep) k.wake();
-  if (what === "sleep") k.sleep(); else if (what === "book") k.open(SAMPLE); else k.go(what);
+  if (what === "sleep") k.sleep(); else if (what === "book") k.open(SAMPLE); else if (what === "manga") k.open([...k.files.keys()].find((f) => /\/Tindle\/Manga\/.+\.\w+$/.test(f)) ?? SAMPLE); else k.go(what);
 }
 // The copy hears about a choice the way the real one does: as a settings record.
 function tell() {
@@ -49,6 +51,7 @@ function tell() {
   known = now;
   for (const l of looks) k.files.set(`/koreader/tindle/looks/${l.id}/look.lua`, { data: "", at: 1 });
   for (const [name, v] of readerOf(plain("reading"))) k.G.G_reader_settings.data.put(name, v);
+  const own = get(k.G.require("tindle/store"), "file"); for (const [name, v] of ownOf(state.book.s)) get(own, "saveSetting")(own, name, v);
   k.change((kinds) => { for (const [n, v] of s) kinds.raw("s").put(toLua(n), toLua(v)); });
 }
 function set(name, field, value, what) { state.put("s:" + name, { ...plain(name), [field]: value }); tell(); show(what); }
@@ -126,7 +129,8 @@ export const mine = {
     stats.draw(state);
     $("#carry").textContent = !paired ? "Connect a Kindle and it follows what you pick here." : late ? "Your latest changes reach the Kindle with its next sync." : "Your Kindle is up to date.";
     features.draw(); drawLooks(); drawSleep(); wallpapers.draw(); drawViews(); drawSays();
-    $("#reads").replaceChildren(...READING.map((f) => picks("reading", f, "book")));
+    $("#opens").replaceChildren(choose("Home opens", HOMES, plain("start").page ?? "home", (v) => set("start", "page", v, v), "start.page"));
+    $("#reads").replaceChildren(...READING.map((f) => picks("reading", f, f[0] === "manga" ? "manga" : "book")));
     $("#reads-more").replaceChildren(...RARE.map((f) => picks("reading", f, "book")));
     if (stuff() !== made) start(); else tell();
   },

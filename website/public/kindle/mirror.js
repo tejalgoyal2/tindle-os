@@ -10,7 +10,10 @@ const table = (o) => new Table(null, [["all", toLua(o)]]);
 const from = (map) => Object.fromEntries([...map].map(([k, v]) => [k, { ...v }]));
 
 // KOReader's own names for how a page looks.
-export const readerOf = (r = {}) => [["copt_font_size", r.size ?? 22], ["copt_line_spacing", r.lines ?? 100], ["copt_h_page_margins", new Table([r.margins ?? 10, r.margins ?? 10])], ["reader_footer_mode", r.footer === false ? 0 : 1], ["tindle_line", r.line !== false], ["vocabulary_builder", new Table(null, [["enabled", r.words === true]])], ["auto_suspend_timeout_seconds", 900]];
+export const readerOf = (r = {}) => [["copt_font_size", r.size ?? 22], ["copt_line_spacing", r.lines ?? 100], ["copt_h_page_margins", new Table([r.margins ?? 10, r.margins ?? 10])], ["copt_status_line", (r.books ?? "top") === "top" ? 0 : 1], ["reader_footer_mode", r.books === "small" ? 1 : 0], ["vocabulary_builder", new Table(null, [["enabled", r.words === true]])], ["auto_suspend_timeout_seconds", 900]];
+
+// And what Tindle keeps for itself: the line on a manga page, and what Home opens.
+export const ownOf = (settings) => [["manga_line", settings.get("reading")?.manga], ["start_page", settings.get("start")?.page], ["one_line", true]].filter(([, v]) => v !== undefined);
 
 async function pictures(wanted) {
   const got = new Map();
@@ -40,7 +43,7 @@ export async function mirror({ book, about }) {
   for (const [name, r] of Object.entries(known.settings)) if (name.startsWith("tag:") && Array.isArray(r.ids)) r.ids = r.ids.map((id) => moved.get(id) ?? id);
   const settings = Object.fromEntries(Object.entries(known).map(([name, all]) => [`tindle-${name}.lua`, table(all)]));
   Object.assign(settings, {
-    "tindle-books.lua": table(books), "tindle.lua": new Table(null, [["shown_way_home", true], ["sleep_screen", true]]),
+    "tindle-books.lua": table(books), "tindle.lua": new Table(null, [["shown_way_home", true], ["sleep_screen", true], ...ownOf(book.s)]),
     reader: new Table(null, [["home_dir", "/mnt/us/documents"], ...(last ? [["lastfile", last]] : []), ...readerOf(book.s.get("reading"))]),
   });
   return {

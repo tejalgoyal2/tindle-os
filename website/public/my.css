@@ -13,7 +13,7 @@ progress { appearance: none; border: 0; border-radius: 3px; overflow: hidden; he
 
 /* My own icons, the same drawings the Kindle uses, in whatever colour the text is. */
 [class*="i-"]::before { content: ""; flex: none; width: 1.25rem; height: 1.25rem; background: currentColor; mask: var(--i) center / contain no-repeat; }
-.i-shelves { --i: url(art/i-shelves.svg); } .i-more { --i: url(art/i-more.svg); } .i-left { --i: url(art/i-left.svg); } .i-right { --i: url(art/i-right.svg); } .i-sound { --i: url(art/i-sound.svg); } .i-pencil { --i: url(art/i-pencil.svg); } .i-check { --i: url(art/i-check.svg); } .i-kindle { --i: url(art/i-kindle.svg); }
+.i-shelves { --i: url(art/i-shelves.svg); } .i-more { --i: url(art/i-more.svg); } .i-left { --i: url(art/i-left.svg); } .i-right { --i: url(art/i-right.svg); } .i-sound { --i: url(art/i-sound.svg); } .i-pencil { --i: url(art/i-pencil.svg); } .i-check { --i: url(art/i-check.svg); } .i-kindle { --i: url(art/i-kindle.svg); } .i-help { --i: url(art/i-help.svg); }
 
 #login { min-height: 100svh; max-width: 20rem; margin: auto; padding: 1.5rem 1.5rem 12svh; display: flex; flex-direction: column; justify-content: center; gap: .625rem; }
 #login h1 { margin-bottom: 1.5rem; } #away { margin-top: 1rem; color: var(--grey); font-size: .9375rem; }
@@ -27,10 +27,13 @@ header nav a { border-radius: .625rem; } header nav a:hover { background: var(--
 #settings-open { display: flex; align-items: center; gap: .5rem; }
 main { padding-bottom: 6rem; }
 
+/* Help: every question a line you can open. */
+#help { max-width: 48rem; } #help > input { width: 100%; box-sizing: border-box; } #help h2 { margin: 2.5rem 0 .5rem; } #help details { border-bottom: 1px solid var(--line); } #help summary { padding: .75rem 0; font-weight: 700; cursor: pointer; } #help details p { margin: 0 0 1rem; max-width: 42rem; } #help-says:empty { display: none; }
+
 /* The Kindle page: what it looks like stays put, its settings scroll past. */
 #kindle { display: grid; grid-template-columns: var(--copy) minmax(0, 42rem); justify-content: center; align-items: start; gap: clamp(2rem, 5vw, 5rem); --copy: max(15rem, min(26rem, 34vw, calc((100svh - 13rem) / 1.42))); }
 #copy { position: sticky; top: 5.25rem; display: grid; justify-items: center; gap: .875rem; } #copy .quiet { text-align: center; }
-#views button { padding: .25rem .75rem; font-size: .9375rem; }
+#views { flex-wrap: nowrap; } #views button { padding: .25rem .625rem; font-size: .875rem; white-space: nowrap; }
 #drawing { position: absolute; inset: 45% 0 auto; color: #55544f; } #mirror, #mirror > div { height: 100%; } #mirror canvas { position: relative; cursor: default; }
 #wall { position: absolute; inset: 0; z-index: 2; background: #e8e8e6; cursor: default; } #wall.own { touch-action: none; cursor: grab; } #wall.own:active { cursor: grabbing; }
 

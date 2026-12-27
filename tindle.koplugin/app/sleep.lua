@@ -39,7 +39,7 @@ end
 
 function Sleep.walls()
     local all = {}
-    for name in lfs.dir(Art.dir("walls")) do if name:sub(1, 1) ~= "." and not name:match("%.part$") then all[#all + 1] = name end end
+    for name in lfs.dir(Art.dir("walls")) do if name:sub(1, 1) ~= "." and not name:match("%.%a+$") then all[#all + 1] = name end end
     table.sort(all)
     return all
 end
@@ -86,7 +86,15 @@ function draw.month(p)
     return true
 end
 function draw.walls(p, name) return Art.paint(p.bb, Art.dir("walls") .. name, 0, 0, p.W, p.H, 0.3) end
-function draw.cover(p, id) return Art.paint(p.bb, Library.coverFile(id), 0, 0, p.W, p.H, 0.3) end
+-- Out of the book itself, so it's as sharp as the screen. A cover you chose on the website is a small picture.
+function draw.cover(p, from)
+    local bb = from:sub(1, 1) ~= "/" and Art.open(Library.coverFile(from)) or from:sub(1, 1) == "/" and require("tindle/big").read(from)
+    if not bb then return false end
+    bb = Art.settle(Art.fill(bb, p.W, p.H, 0.3))
+    p.bb:blitFrom(bb, 0, 0, 0, 0, p.W, p.H)
+    bb:free()
+    return true
+end
 function draw.line(p, id)
     local h = Store.highlights[id]
     local text = h.text:gsub("%s+", " ")
@@ -126,11 +134,20 @@ function kinds.line()
     table.sort(out, function(a, b) return a[2] < b[2] end)
     return out
 end
+-- The book you're in. For a manga that's the cover of the volume, or the one you chose for the series.
 function kinds.cover()
     local file = G_reader_settings:readSetting("lastfile")
-    local item = file and Library.find(file)
-    local at = item and lfs.attributes(Library.coverFile(item.id), "modification")
-    return at and { { "cover", item.id, tostring(at) } } or {}
+    local item, own = file and Library.find(file), nil
+    if item and item.shelf == "manga" then
+        for _, s in ipairs(Library.scan().manga) do
+            if s.name == item.series then
+                local _id, chosen, opener = Library.front(s)
+                item, own = opener, chosen and lfs.attributes(Library.coverFile(chosen), "mode") == "file" and chosen
+            end
+        end
+    end
+    if not item then return {} end
+    return { { "cover", own or item.file, tostring(lfs.attributes(own and Library.coverFile(own) or item.file, "modification") or 0) } }
 end
 
 -- The card whose turn it is. When what you asked for isn't there (no wallpapers yet), it's your month.
@@ -221,6 +238,19 @@ function Sleep.prepare(done)
         if Sleep.again then local d = Sleep.again; Sleep.again = nil; Sleep.prepare(d) end -- chosen anew meanwhile
     end
     Safe.later(0.7, "sleep picture", poll)
+end
+
+-- Is it the cover of what you're reading now? The reading bar switches that on, and back to what it was.
+function Sleep.covers() return not Store.file:isFalse("sleep_screen") and Sleep.wants().show == "cover" end
+function Sleep.toggleCover(app)
+    local Prefs = require("tindle/prefs")
+    if Sleep.covers() then Prefs.share("sleep", "show", Store.file:readSetting("asleep_before") or "mix")
+    else
+        if Sleep.wants().show ~= "cover" then Store.keep("asleep_before", Sleep.wants().show or "mix") end
+        Prefs.share("sleep", "show", "cover")
+        if not Prefs.get("sleep", "own") then Prefs.set("sleep", "own", true, app) end
+    end
+    Sleep.prepare()
 end
 
 -- Uses KOReader's own "show this picture" setting, and gives the old choice back when turned off.

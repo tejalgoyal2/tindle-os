@@ -59,6 +59,42 @@ function Art.fill(bb, w, h, high)
     return out
 end
 
+-- The whole picture on a page of w x h, pale where it doesn't reach.
+function Art.fit(bb, w, h)
+    local iw, ih = bb:getWidth(), bb:getHeight()
+    local k = min(w / iw, h / ih)
+    local sw, sh = min(w, max(1, floor(iw * k + 0.5))), min(h, max(1, floor(ih * k + 0.5)))
+    local all = grey(RenderImage:scaleBlitBuffer(bb, sw, sh, true))
+    if sw == w and sh == h then return all end
+    local out = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+    out:fill(Blitbuffer.Color8(0xDD))
+    out:blitFrom(all, floor((w - sw) / 2), floor((h - sh) / 2), 0, 0, sw, sh)
+    all:free()
+    return out
+end
+
+-- How much of a page is soft grey, from 0 to 1. A painted cover is full of it. A page of ink has next to
+-- none: what looks grey there is made of dots, and dots are never like their neighbours.
+function Art.soft(bb)
+    local w, h, own = bb:getWidth(), bb:getHeight(), nil
+    if w < 700 or h < 700 then return 0 end -- too small to tell
+    if bb:getType() ~= Blitbuffer.TYPE_BB8 then
+        own = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+        own:blitFrom(bb, 0, 0, 0, 0, w, h)
+    end
+    local from, soft, all, abs = own or bb, 0, 0, math.abs
+    for y = 2, h - 3, 3 do
+        local up, row, low = from:getPixelP(0, y - 1), from:getPixelP(0, y), from:getPixelP(0, y + 1)
+        for x = 2, w - 3, 3 do
+            local v = row[x].a
+            all = all + 1
+            if v > 40 and v < 215 and abs(v - row[x - 1].a) <= 34 and abs(v - row[x + 1].a) <= 34 and abs(v - up[x].a) <= 34 and abs(v - low[x].a) <= 34 then soft = soft + 1 end
+        end
+    end
+    if own then own:free() end
+    return soft / all
+end
+
 function Art.open(file)
     if not file or lfs.attributes(file, "mode") ~= "file" then return end
     local ok, bb = pcall(RenderImage.renderImageFile, RenderImage, file, false)
@@ -96,12 +132,18 @@ function Art.show(on, file)
     return true
 end
 
+local function finished(file, w, h) return Art.dir("ready") .. file:match("[^/]+$") .. "-" .. floor(w) .. "x" .. floor(h) end
+-- Is it there at this size already, so painting it takes no time?
+function Art.has(file, w, h)
+    local at = lfs.attributes(file, "modification")
+    return at ~= nil and (lfs.attributes(finished(file, w, h), "modification") or 0) >= at
+end
 -- Paint a picture into w x h at x, y. Says whether there was one.
 function Art.paint(on, file, x, y, w, h, high)
     x, y, w, h = floor(x), floor(y), floor(w), floor(h)
     local at = file and lfs.attributes(file, "modification")
     if not at then return false end
-    local ready = Art.dir("ready") .. file:match("[^/]+$") .. "-" .. w .. "x" .. h
+    local ready = finished(file, w, h)
     local bb = (lfs.attributes(ready, "modification") or 0) >= at and recall(ready, w, h)
     if not bb then
         local whole = Art.open(file)

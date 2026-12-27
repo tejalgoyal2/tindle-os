@@ -35,6 +35,7 @@ local wearing
 function Shelves:setup()
     self.manga_at = (Store.settings.manga or {}).at
     self.deep = self.group ~= nil
+    self.start = not self.group and "shelves" or nil
     self.lib = Library.scan()
     self:sort()
 end
@@ -61,8 +62,7 @@ function Shelves:sort()
         plank.room = room
     end
     local function spine(b)
-        local size = require("libs/libkoreader-lfs").attributes(b.file, "size") or 0
-        put({ kind = "spine", item = b, name = short(b.rec.title or b.name), w = px(60 + math.min(36, size / 90000) + math.max(0, math.min(14, #short(b.rec.title or b.name) - 20))) }, self.rise, nil)
+        put({ kind = "spine", item = b, name = short(b.rec.title or b.name), w = px(60 + math.min(36, (b.size or 0) / 90000) + math.max(0, math.min(14, #short(b.rec.title or b.name) - 20))) }, self.rise, nil)
     end
     local style = Library.mangaStyle()
     local function box(s)
@@ -101,27 +101,20 @@ function Shelves:sort()
             else new[#new + 1] = b end
         end
     end
-    for _i, s in ipairs(self.lib.manga) do
-        local item = Library.continue(s)
-        if not wanted(s) then -- not this time
-        elseif Library.isLater(s) then new[#new + 1] = s
-        elseif s.at > 0 and s.done < #s.items and (item.rec.read or 0) > 0 or (s.done > 0 and s.done < #s.items) then now[#now + 1] = { set = s, item = s.items[1], at = s.at } end
-        if wanted(s) then manga[#manga + 1] = s end
-    end
+    for _i, s in ipairs(self.lib.manga) do if wanted(s) then manga[#manga + 1] = s end end -- on their own shelf and nowhere else
     table.sort(now, function(a, b) return (a.at or 0) > (b.at or 0) end)
     -- The books in your hands, four at a time face out, with an arrow to the others.
     if (self.nowfrom or 0) >= #now then self.nowfrom = 0 end
     local begun = self.nowfrom or 0
     for i, b in ipairs(now) do
-        if i > begun and i <= begun + 4 then put({ kind = "front", item = b.item or b, set = b.set, name = b.set and b.set.name or short(b.rec.title or b.name), w = px(236), gap = px(66) }, self.rise + px(#self.tags > 0 and 22 or 32), _("Reading now"))
-        end
+        if i > begun and i <= begun + 4 then put({ kind = "front", item = b, name = short(b.rec.title or b.name), w = px(236), gap = px(66) }, self.rise + px(#self.tags > 0 and 22 or 32), _("Reading now")) end
     end
     if self.planks[1] then
         self.planks[1].label = _("Reading now")
         self.planks[1].fore, self.planks[1].aft = begun > 0 and begun - 4 or nil, begun + 4 < #now and begun + 4 or nil
     end
-    each(new, #now > 0 and _("To read") or _("Books"))
     each(manga, _("Manga"))
+    each(new, #now > 0 and _("To read") or _("Books"))
     local papers = {}
     for _i, b in ipairs(self.lib.articles) do if not b.items and wanted(b) then papers[#papers + 1] = b end end
     if #papers > 0 then
@@ -253,9 +246,9 @@ end
 
 function Shelves:front(t, floor)
     local w, h = px(200), px(300)
-    self:cover(t.set and Library.front(t.set) or t.item.id, t.name, t.x, floor - h, w, h, true)
+    self:cover(t.item.id, t.name, t.x, floor - h, w, h, true)
     outline(self, t.x, floor - h, w, h, looks(t.name).seed)
-    local read = t.set and t.set.done / #t.set.items or t.item.rec.read or 0
+    local read = t.item.rec.read or 0
     if read > 0.97 then Scene.stand(self.bb, "d-star", t.x + w - px(14), floor - h + px(44), px(70), 0x33, 255)
     elseif read > 0 then -- a bookmark hanging out, as far down as you've read
         local bx, len = t.x + w - px(48), px(40) + (h - px(70)) * math.min(1, read)
@@ -312,8 +305,8 @@ function Shelves:compose()
             self:hit(t.x - px(3), floor - p.high, t.w + (t.gap or px(5)), p.high + PLANK, "take", t)
             if t.kind == "front" or t.kind == "stack" then
                 if t.set then
-                    local _id, chosen = Library.front(t.set)
-                    missing[#missing + 1] = t.set.items[1]
+                    local _id, chosen, opener = Library.front(t.set)
+                    missing[#missing + 1] = opener
                     missing[#missing + 1] = self.lib.by[chosen or ""] -- nothing when it's a picture you gave
                 else missing[#missing + 1] = t.item end
             end

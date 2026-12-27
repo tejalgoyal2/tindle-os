@@ -24,25 +24,24 @@ function Power.forget()
     Power.note("awake")
 end
 
--- Percent used per day overall, and per hour while awake. Nothing until there's enough to go on.
+-- Percent used per day. Nothing until there's enough to go on.
 function Power.rate(list)
     list = list or Store.file:readSetting("power") or {}
-    local since, all, used, awake, spent = os.time() - 14 * 86400, 0, 0, 0, 0
+    local since, all, used = os.time() - 14 * 86400, 0, 0
     for i = 2, #list do
         local a, b = list[i - 1], list[i]
         if a[1] > since and a[3] == 0 and b[3] == 0 and b[2] <= a[2] and b[1] > a[1] then
             all, used = all + b[1] - a[1], used + a[2] - b[2]
-            if a[4] == "awake" and b[1] - a[1] < 6 * 3600 then awake, spent = awake + b[1] - a[1], spent + a[2] - b[2] end
         end
     end
-    return all >= 12 * 3600 and used >= 2 and used / all * 86400 or nil, awake >= 3600 and spent >= 1 and spent / awake * 3600 or nil
+    return all >= 12 * 3600 and used >= 2 and used / all * 86400 or nil
 end
 
 function Power.now()
     local power = Device:getPowerDevice()
     local full = tonumber(power:getCapacity()) or 0
-    local day, hour = Power.rate()
-    return { full = full, charging = power:isCharging(), days = day and full / day, hours = hour and full / hour }
+    local day = Power.rate()
+    return { full = full, charging = power:isCharging(), days = day and full / day }
 end
 
 -- Staying awake, for as long as anyone needs it: the desk clock, the focus timer.

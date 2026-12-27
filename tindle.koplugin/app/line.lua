@@ -1,49 +1,60 @@
--- How far you are, as one thin line along the very bottom of a page: dark is behind you, pale is still
--- to come. It's part of the page, so it never refreshes by itself, and it follows a book that turns
+-- What a manga page shows besides itself: one line along the top with its name, the time, the page and
+-- the battery, just as KOReader gives a book. Or only the time and the page, small, in the bottom corner,
+-- or nothing. It's part of the page, so it never refreshes by itself, and it follows a book that turns
 -- from right to left.
 local Blitbuffer = require("ffi/blitbuffer")
+local Device = require("device")
+local Prefs = require("tindle/prefs")
 local Safe = require("tindle/safe")
 
 local Line = {}
 Line.__index = Line
-local DARK, PALE = Blitbuffer.Color8(0x44), Blitbuffer.Color8(0xBB)
+local DARK, PALE = Blitbuffer.Color8(0x33), Blitbuffer.Color8(0xBB)
 
-function Line.wanted() return G_reader_settings:nilOrTrue("tindle_line") end
+-- "Blue Season, Chapter 12"
+function Line.name(item) return item.series .. (item.label and ", " .. require("tindle/series").called(item) or "") end
 
--- Where you are, from 0 to 1.
-function Line.along(ui)
-    local now, all = ui:getCurrentPage(), ui.document:getPageCount()
-    if not now or not all or all < 2 then return end
-    return math.max(0, math.min(1, (now - 1) / (all - 1)))
-end
-
-function Line.draw(bb, x, y, along, back)
-    if not Line.wanted() then return end
-    local W, H = bb:getWidth(), bb:getHeight()
-    local h = math.max(3, math.floor(math.min(W, H) / 1264 * 5 + 0.5))
-    local far = math.floor(W * along + 0.5)
-    bb:paintRect(x, y + H - h - 2, W, 2, Blitbuffer.COLOR_WHITE) -- keeps it apart from a dark drawing
-    bb:paintRect(x, y + H - h, W, h, PALE)
-    bb:paintRect(back and x + W - far or x, y + H - h, far, h, DARK)
-end
--- The page number of a manga, small, in the bottom corner. KOReader's own has a strip of the screen to
--- itself, and shrinks every page to make room for it.
-function Line.number(bb, x, y, page, count)
-    if not page or not count or (G_reader_settings:readSetting("reader_footer_mode") or 1) == 0 then return end
+local function pen(bb)
     local Page = require("tindle/page")
-    local p, px = setmetatable({ bb = bb }, { __index = Page }), Page.px
-    local right, low = x + bb:getWidth(), y + bb:getHeight() - (Line.wanted() and px(8) or 0)
-    local text = page .. "/" .. count
-    local w, h = p:text(text, 0, 0, 24, { measure = true }) + px(12), px(32)
-    bb:paintRect(right - w, low - h, w, h, Blitbuffer.COLOR_WHITE)
-    p:text(text, right - px(6), low - px(8), 24, { align = "right", color = DARK })
+    return setmetatable({ bb = bb }, { __index = Page }), Page.px, Page.clock(os.date("%H:%M"))
 end
+
+function Line.strip(bb, x, y, it)
+    local p, px, now = pen(bb)
+    local W, h, side = bb:getWidth(), px(42), px(22)
+    bb:paintRect(x, y, W, h, Blitbuffer.COLOR_WHITE)
+    local full = tonumber(Device:getPowerDevice():getCapacity()) or 0
+    local right = x + W - side
+    right = right - p:text(full .. "%", right, y + px(28), 25, { align = "right", color = DARK }) - px(30)
+    right = right - p:text(it.page .. " / " .. it.count, right, y + px(28), 25, { align = "right", color = DARK }) - px(30)
+    right = right - p:text(now, right, y + px(28), 25, { align = "right", color = DARK, bold = true }) - px(30)
+    p:text(it.name, x + side, y + px(28), 25, { color = DARK, width = right - x - side })
+    -- How far you are: dark is behind you.
+    local long, thick = W - 2 * side, math.max(2, px(4))
+    local far = math.floor(long * (it.count > 1 and (it.page - 1) / (it.count - 1) or 1) + 0.5)
+    bb:paintRect(x + side, y + h - px(6), long, thick, PALE)
+    bb:paintRect(it.back and x + side + long - far or x + side, y + h - px(6), far, thick, DARK)
+end
+
+function Line.corner(bb, x, y, it)
+    local p, px, now = pen(bb)
+    local right, low, text = x + bb:getWidth(), y + bb:getHeight(), now .. "   " .. it.page .. "/" .. it.count
+    local w, h = p:text(text, 0, 0, 24, { measure = true }) + px(14), px(34)
+    bb:paintRect(right - w, low - h, w, h, Blitbuffer.COLOR_WHITE)
+    p:text(text, right - px(7), low - px(9), 24, { align = "right", color = DARK })
+end
+
+function Line.draw(bb, x, y, it)
+    local how = Prefs.get("reading", "manga")
+    if not it.page or not it.count or how == "off" then return end
+    if how == "small" then Line.corner(bb, x, y, it) else Line.strip(bb, x, y, it) end
+end
+
 function Line:paintTo(bb, x, y)
-    Safe.call("the progress line", function()
+    Safe.call("the line on a page", function()
         local ui = self.ui
-        local along = ui and ui.document and Line.along(ui)
-        if along then Line.draw(bb, x, y, along, ui.paging and ui.view and ui.view.inverse_reading_order) end
-        if along and ui.view and ui.view.tindle_number then Line.number(bb, x, y, ui:getCurrentPage(), ui.document:getPageCount()) end
+        local name = ui and ui.document and ui.view and ui.view.tindle_name -- only a manga has one
+        if name then Line.draw(bb, x, y, { name = name, page = ui:getCurrentPage(), count = ui.document:getPageCount(), back = ui.view.inverse_reading_order }) end
     end)
 end
 

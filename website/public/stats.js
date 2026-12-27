@@ -75,7 +75,7 @@ function details(state) {
   const year = [...book.r.keys()].filter((x) => x.startsWith(today.slice(0, 4))).reduce((n, x) => n + read(state, x), 0), done = [...book.b.values()].filter((b) => !b.gone && (b.shelf ?? "books") === "books" && b.read > 0.97).length;
   const all = [
     ...rows("Reading", [[`In ${today.slice(0, 4)}`, year > 0 && time(year)], ["Books finished", done > 0 && String(done)], ["On the Kindle", counts.length > 0 && counts.join(", ")]]),
-    ...rows("Battery", [["Reading time left", has(v.hours) && (v.hours < 1 ? "Less than an hour" : `About ${many(Math.round(v.hours), "hour")}`)], ["Last syncs", history(power)]]),
+    ...rows("Battery", [["Last syncs", history(power)]]),
     ...rows("Light", [["Light", has(v.light) && (v.light ? `${v.light} of 10` : "Off")], ["Warmth", has(v.warmth) && `${v.warmth} of 10`], ["Dark mode", typeof v.night === "boolean" && (v.night ? "On" : "Off")]]),
     ...rows("Inside", [["Memory", memory(v)], ["Temperature", has(v.temp) && `${v.temp} °C`], ["Running for", v.up >= 60 && (v.up >= 172800 ? many(Math.floor(v.up / 86400), "day") : time(v.up))], ["Kept light", has(v.lean) && (v.lean ? `${v.lean} KOReader extras are off` : "No")]]),
     ...rows("About", [["Tindle OS", v.build && `${v.version ? `Version ${v.version}` : "An older version"}${v.build < build ? `, ${version} is ready` : ", the newest"}`], ["Model", v.model], ["Screen", v.w && v.h && `${v.w} × ${v.h}`], ["KOReader", v.reader]])];

@@ -42,8 +42,7 @@ function App:init()
     live.app = self
     on.leaving = nil -- still here, so whoever was leaving has changed their mind
     on.goodbye = function() if live.app then live.app:goodbye() end end
-    -- Once: the line at the bottom of a book becomes just the page.
-    if not Store.file:isTrue("own_footer") then Safe.call("the page number", Prefs.footer); Store.keep("own_footer", true) end
+    if not Store.file:isTrue("one_line") then Safe.call("the line on a page", Prefs.oneLine); Store.keep("one_line", true) end
     -- Once: what the battery did before this version says nothing about this one.
     if not Store.file:readSetting("power_since") then Safe.call("the battery", Power.forget) end
     Timer.heard = function(worked) if live.app then live.app:rang(worked) end end
@@ -58,7 +57,7 @@ function App:broken() return live.page and live.page.broken end
 
 -- One page at a time. The new one covers the old before it goes, so nothing shows between them.
 function App:go(name, args)
-    if Features.off(name) then name, args = "home", nil end
+    if Features.off(name) then name, args = Prefs.get("start", "page"), nil end
     args = args or {}
     if self.ui.document then -- from a page that lies over a book: the book is put away first
         live.want = { name, args }
@@ -66,6 +65,11 @@ function App:go(name, args)
     end
     args.app, args.over = self, nil
     self:put(name, args)
+end
+-- Home is the page you chose for it: Today, the whole month or the library.
+function App:home()
+    local name = Prefs.get("start", "page")
+    if not live.page or live.page.start ~= name then self:go(name) end
 end
 function App:put(name, args)
     local before = live.page
@@ -88,7 +92,7 @@ end
 function App:showHome()
     live.away, on.opening = nil, nil
     Power.note("awake")
-    local want = live.want or { "home" }
+    local want = live.want or { Prefs.get("start", "page") }
     live.want = nil
     if want[1] == "series" then -- counted anew, now that the chapter is closed
         local name = want[2].series.name
@@ -108,10 +112,12 @@ function App:showHome()
         -- Get to know the rest of the library a few books at a time, each of them only once.
         local lib, wanted = Library.scan(), {}
         for _i, item in ipairs(lib.all) do if item.shelf ~= "manga" then wanted[#wanted + 1] = item end end
-        for _i, s in ipairs(lib.manga) do wanted[#wanted + 1] = s.items[1] end
+        for _i, s in ipairs(lib.manga) do wanted[#wanted + 1] = s.items[1]; wanted[#wanted + 1] = (Library.opener(s)) end
         for i = 2, 6 do for _j, s in ipairs(lib.manga) do if s.items[i] then wanted[#wanted + 1] = s.items[i] end end end -- to choose a front from
-        local missing = Library.missing(wanted)
-        Library.draw({ unpack(missing, 1, math.min(8, #missing)) }, function() end)
+        local missing, first = Library.missing(wanted), {}
+        for _i, s in ipairs(lib.manga) do if s.at > 0 then for _j, item in ipairs(Library.unsure(s)) do first[#first + 1] = item end end end -- which volume you're in
+        for _i, item in ipairs(missing) do if #first < 8 then first[#first + 1] = item end end
+        Library.draw({ unpack(first, 1, math.min(16, #first)) }, function() end)
     end)
 end
 
@@ -165,12 +171,22 @@ function App:rang(worked)
     UIManager:show(InfoMessage:new{ text = worked and work .. " " .. _("minutes done. Rest for") .. " " .. rest .. "." or _("The break is over."), timeout = 12 })
 end
 
--- Covers a page wants and doesn't have; the page is drawn again once they're there.
-function App:fill(items, panel)
+-- Covers a page wants and doesn't have; the page is drawn again once they're there. `also` are chapters to
+-- look at for the cover of their volume.
+function App:fill(items, panel, also)
     local page, missing = panel or live.page, Library.missing(items)
+    for _i, item in ipairs(also or {}) do missing[#missing + 1] = item end
     if #missing == 0 then return end
     Library.draw(missing, function() if page and page.bb then page:refresh() end end)
 end
+
+-- A cover over the whole screen. `own` is the id of a picture you chose for it.
+function App:showCover(item, own)
+    if own and not util.fileExists(Library.coverFile(own)) then own = nil end
+    local screen = Device.screen
+    UIManager:show(require("tindle/front"):new{ app = self, load = function(say) require("tindle/big").whole(item, own and Library.coverFile(own), screen:getWidth(), screen:getHeight(), say) end })
+end
+function App:tell(text) UIManager:show(InfoMessage:new{ text = text, timeout = 4 }) end
 
 -- Take a book off the shelf.
 function App:look(item, series) UIManager:show(require("tindle/book"):new{ app = self, item = item, series = series }) end
@@ -249,6 +265,19 @@ function App:networks() require("ui/network/manager"):toggleWifiOn(look, true, t
 function App:onNetworkConnected() look() end
 function App:onNetworkDisconnected() look() end
 function App:busy() return live.saying end
+
+-- Shadows of what was on the screen before go away when every spot of it has been black and white once.
+function App:clean()
+    local screen = Device.screen
+    if screen.refreshFull then
+        local Blitbuffer, W, H = require("ffi/blitbuffer"), screen:getWidth(), screen:getHeight()
+        for _i, tone in ipairs{ Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE } do
+            screen.bb:fill(tone)
+            screen:refreshFull(0, 0, W, H)
+        end
+    end
+    UIManager:setDirty("all", "full")
+end
 
 -- The website ------------------------------------------------------------------------------
 
@@ -421,11 +450,13 @@ function App:onResume()
         if live.page.today and live.page.today ~= Store.today() then live.page:goToday() end
         live.page:refresh()
     end
+    if live.page and live.page.minute then live.page:minute() end
     Safe.later(2, "sleep picture", function() if not self.gone then require("tindle/sleep").prepare() end end)
     Safe.later(5, "after waking", function() if live.app == self and not self.gone then self:daily() end end)
 end
 
 function App:onSuspend()
+    if live.page and live.page.still then live.page:still() end -- no clock ticks behind the sleep page
     self:sitting()
     Power.note("asleep")
     Safe.call("the next sleep picture", require("tindle/sleep").next)
@@ -459,7 +490,9 @@ function App:onReaderReady()
     Line.put(self.ui)
     Room.limit()
     Room.watch(self.ui)
+    Safe.later(0.8, "a new chapter", Room.loud) -- its first page has been drawn by then
     Safe.later(3, "the chapters beside it", function() if not self.gone then self:sides() end end) -- so the reading bar needn't
+    if require("tindle/sleep").covers() then self:prepareSleep() end -- another book, another cover
 end
 
 -- The gestures of KOReader's that stay in a book: light and warmth along the edges, a corner to mark the
@@ -544,8 +577,9 @@ function App:pictures()
     local theirs = zooming.getZoom
     zooming.tindle_kept = theirs
     -- The whole screen is for the page. KOReader keeps a strip free while its page number shows, and a page
-    -- made for this screen would shrink to fit above it. Ours sits in a corner (line.lua).
-    local function whole() if ui.view then ui.view.footer_visible, ui.view.tindle_number = false, true end end
+    -- made for this screen would shrink to fit above it. Ours lies on the page (line.lua).
+    local called = Line.name(item)
+    local function whole() if ui.view then ui.view.footer_visible, ui.view.tindle_name = false, called end end
     whole()
     zooming.getZoom = function(...)
         whole()
@@ -573,7 +607,7 @@ function App:switchTo(item)
         live.page = nil
         if page then UIManager:close(page) end
         -- Its first page, or else the last one of this chapter, stays up until KOReader is ready. No message.
-        Safe.call("the next page", Room.show, ui, item.file)
+        if Safe.call("the next page", Room.show, ui, item.file) then Safe.call("the next page", Room.softly) end
         ui:switchDocument(item.file, true)
     end))
 end
@@ -632,16 +666,15 @@ function App:currentBook()
     local rec, read = item.rec, item.rec.read or 0
     local percent = math.floor(read * 100 + 0.5) .. "%"
     if item.shelf == "manga" then
-        local first = Library.firstOf(item.series)
         local after = read > 0.97 and Library.after(file)
         while after and (after.rec.read or 0) > 0.97 do after = Library.after(after.file) end
         if after then -- done with this one, so it offers the next
             read = after.rec.read or 0
             item, file, percent = after, after.file, read > 0 and math.floor(read * 100 + 0.5) .. "%" or _("Next")
         end
-        return { file = file, id = first and first.id or item.id, cover = first or item, title = item.series, label = item.label, author = _("Chapter") .. " " .. (item.label or "1"), note = percent, read = read }
+        return { file = file, title = item.series, label = item.label, author = _("Chapter") .. " " .. (item.label or "1"), note = percent, read = read }
     end
-    return { file = file, id = item.id, cover = item, title = rec.title or item.name, author = rec.author, note = percent, read = read }
+    return { file = file, title = rec.title or item.name, author = rec.author, note = percent, read = read }
 end
 
 -- Straight back into the book, where you left it.
@@ -650,11 +683,17 @@ function App:resume()
     if book then self:openBook(book.file) else self:go("shelves") end
 end
 
--- Manga opens right to left unless you said otherwise for that series.
+-- Before a file opens. A book remembers whether it had the line along the top, and a manga opens right to
+-- left unless you said otherwise for that series.
 function App:prime(file)
     local item = Library.find(file)
-    if not item or item.shelf ~= "manga" then return end
+    if not item then return end
     local doc = require("docsettings"):open(file)
+    if item.shelf ~= "manga" then
+        local had, want = doc:readSetting("copt_status_line"), Prefs.get("reading", "books") == "top" and 0 or 1
+        if had ~= nil and had ~= want then doc:saveSetting("copt_status_line", want); doc:flush() end
+        return
+    end
     local rtl = require("tindle/series").backwards(item.series)
     local fresh = doc:readSetting("kopt_page_scroll") == nil
     local way, ink = Store.settings["way:" .. item.series] or {}, (Picture.choice(item.series))

@@ -97,12 +97,31 @@ function Sync.fronts(site, reply)
     end
 end
 
+-- Wallpapers you kept or removed on the Kindle. Gives back the ones the website knows about now, and the ones
+-- it won't have (too big, or a hundred already): those stay on the Kindle only and aren't sent again. The
+-- others wait for the next time.
+local function walls(site, new, gone)
+    local dir, told, refused = require("tindle/art").dir("walls"), {}, {}
+    for id, name in pairs(new) do if name then
+        local bytes = util.readFromFile(dir .. id, "rb")
+        local at = site.url .. "/api/kindle/pictures/" .. id .. "?name=" .. tostring(name):gsub("[^%w]", function(c) return ("%%%02X"):format(c:byte()) end)
+        local code = bytes and Link.call("PUT", at, site.key, bytes)
+        if not bytes or code == 200 then told[#told + 1] = id elseif code == 400 or code == 507 then refused[#refused + 1] = id end
+    end end
+    for id in pairs(gone) do if Link.call("DELETE", site.url .. "/api/kindle/pictures/" .. id, site.key) == 200 then told[#told + 1] = id end end
+    return { told = told, refused = refused }
+end
+
 -- Runs in the child process: swap changes, then fetch each waiting book, wallpaper, cover and update.
 local function work(site, body, covers, wanted, tell, again)
+    local begun = os.time()
+    local new, gone = Store.file:readSetting("walls_new") or {}, Store.file:readSetting("walls_gone") or {}
+    local fine, told = pcall(walls, site, new, gone)
     local code, text = Link.call("POST", site.url .. "/api/kindle/sync", site.key, body)
     if code ~= 200 then return { error = code == 401 and "unpaired" or "offline", detail = tostring(code or text) } end
     local reply = json.decode(text)
-    reply.got, reply.covered, reply.shared = {}, {}, {}
+    reply.got, reply.covered, reply.shared, reply.walls = {}, {}, {}, fine and told.told or {}
+    reply.refused = fine and told.refused or {}
     local Art, Library = require("tindle/art"), require("tindle/library")
     for i, book in ipairs(reply.books or {}) do
         tell(i .. "/" .. #reply.books)
@@ -119,12 +138,13 @@ local function work(site, body, covers, wanted, tell, again)
     end
     -- Wallpapers here should match the ones there.
     local dir, keep = Art.dir("walls"), {}
+    for id in pairs(new) do keep[id] = true end -- kept here a moment ago; it may not have got through
     for _, p in ipairs(reply.pictures or {}) do
         keep[p.id] = true
-        if lfs.attributes(dir .. p.id, "size") ~= p.size then fetch(site.url .. "/api/kindle/pictures/" .. p.id, site.key, dir .. p.id, p.size) end
+        if not gone[p.id] and lfs.attributes(dir .. p.id, "size") ~= p.size then fetch(site.url .. "/api/kindle/pictures/" .. p.id, site.key, dir .. p.id, p.size) end
     end
     if reply.pictures then
-        for name in lfs.dir(dir) do if name:sub(1, 1) ~= "." and not keep[name] and not name:match("%.part$") then os.remove(dir .. name) end end
+        for name in lfs.dir(dir) do if name:sub(1, 1) ~= "." and not keep[name] and not name:match("%.part$") and (lfs.attributes(dir .. name, "modification") or 0) < begun then os.remove(dir .. name) end end
     end
     pcall(Sync.fronts, site, reply) -- a front that doesn't arrive waits for the next sync
     local ok, look, why = pcall(Sync.look, site, reply, wanted)
@@ -189,6 +209,12 @@ function Sync.run(tell, done, again)
             if reply.trouble then logger.warn("Tindle update:", reply.trouble) end
             on.problem = nil
             require("tindle/library").wasShared(reply.shared, reply.covered)
+            for _, which in ipairs{ "walls_new", "walls_gone" } do
+                local list = Store.file:readSetting(which) or {}
+                for _, id in ipairs(reply.walls or {}) do list[id] = nil end
+                if which == "walls_new" then for _, id in ipairs(reply.refused or {}) do list[id] = list[id] and false end end
+                Store.keep(which, next(list) and list or nil)
+            end
             Store.keep("synced", os.time())
             if type(reply.claude) == "table" then Store.keep("claude", reply.claude) end
             reply.news = Store.accept(sent, reply)

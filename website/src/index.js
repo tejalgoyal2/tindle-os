@@ -44,7 +44,7 @@ const flag = (x) => (typeof x === "boolean" ? x : undefined);
 const words = (most) => (x) => (typeof x === "string" && x ? x.slice(0, most) : undefined);
 const count = whole(0, 1e6);
 const DEVICE = {
-  w: whole(1, 1e4), h: whole(1, 1e4), battery: whole(0, 100), charging: flag, days: number(0, 1000), hours: number(0, 1e4),
+  w: whole(1, 1e4), h: whole(1, 1e4), battery: whole(0, 100), charging: flag, days: number(0, 1000),
   free: whole(0, 1e13), size: whole(0, 1e13), memory: whole(0, 1e12), ram: whole(0, 1e12), ramfree: whole(0, 1e12),
   temp: whole(-50, 120), light: whole(0, 10), warmth: whole(0, 10), night: flag, up: whole(0, 1e9),
   model: words(40), reader: words(40), lean: whole(0, 1000), build: whole(1, 1e9), version: words(12), since: whole(1, 1e11), problem: words(600),
@@ -221,6 +221,9 @@ export class Box extends DurableObject {
         if (did("POST", "kindle", "sync")) return await this.kindleSync(request, me);
         if (did("GET", "kindle", "books")) return d === "cover" ? this.sendCover(c) : this.sendBook(c);
         if (did("GET", "kindle", "pictures")) return this.sendPicture(c);
+        // Wallpapers kept or removed on the Kindle itself.
+        if (did("PUT", "kindle", "pictures")) return HEX16.test(c ?? "") ? await this.addPicture(request, url, c) : no(400, "That's no wallpaper.");
+        if (did("DELETE", "kindle", "pictures")) { this.sql.exec("DELETE FROM picture WHERE id = ?", c ?? ""); return json({}); }
         if (did("PUT", "kindle", "covers")) return await this.addCover(request, c, "b:" + c);
         if (did("GET", "kindle", "covers")) return this.sendFront(c);
         if (did("GET", "kindle", "app")) return this.sendApp(c);
@@ -593,12 +596,12 @@ export class Box extends DurableObject {
     this.sql.exec("INSERT OR REPLACE INTO cover VALUES (?, ?)", "f:" + id, data);
     return json({});
   }
-  async addPicture(request, url) {
+  async addPicture(request, url, id) {
     const data = await this.pictureFrom(request, 19e5);
     if (!data) return no(400, "That picture is too big or isn't a picture.");
-    if (this.one("SELECT COUNT(*) AS n FROM picture").n >= 100) return no(507, "That's a hundred wallpapers. Remove one first.");
-    this.sql.exec("INSERT INTO picture VALUES (?, ?, ?, ?, ?)", token().slice(0, 16), (url.searchParams.get("name") ?? "").slice(0, 100), data.byteLength, Date.now(), data);
-    return json(this.about());
+    if (this.one("SELECT COUNT(*) AS n FROM picture WHERE id <> ?", id ?? "").n >= 100) return no(507, "That's a hundred wallpapers. Remove one first.");
+    this.sql.exec("INSERT OR REPLACE INTO picture VALUES (?, ?, ?, ?, ?)", id ?? token().slice(0, 16), (url.searchParams.get("name") ?? "").slice(0, 100), data.byteLength, Date.now(), data);
+    return json(id ? {} : this.about());
   }
 
   // A look for the calendar, whole: its code and its drawings.

@@ -12,6 +12,7 @@ goes off at 100 MB, and it never lets go of a chapter you've finished. Here:
 local Device = require("device")
 local ffiutil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
+local UIManager = require("ui/uimanager")
 local Line = require("tindle/line")
 local Picture = require("tindle/picture")
 local Safe = require("tindle/safe")
@@ -125,10 +126,25 @@ function Room.show(ui, file)
     bb:paintRect(0, 0, W, H, require("ffi/blitbuffer").COLOR_WHITE)
     local how = ui.document and ui.document.sw_dithering and "ditherblitFrom" or "blitFrom" -- as KOReader will do it
     bb[how](bb, tile.bb, math.floor((W - w) / 2), math.floor((H - h) / 2), 0, 0, w, h)
-    if it.count > 1 then Line.draw(bb, 0, 0, (it.page - 1) / (it.count - 1), ui.view and ui.view.inverse_reading_order) end
-    if it.count > 1 and ui.view and ui.view.tindle_number then Line.number(bb, 0, 0, it.page, it.count) end
+    local item = require("tindle/library").find(file)
+    if item and item.series then Line.draw(bb, 0, 0, { name = Line.name(item), page = it.page, count = it.count, back = ui.view and ui.view.inverse_reading_order }) end
     screen:refreshPartial(0, 0, W, H)
     return true
+end
+
+-- KOReader draws that same page again once the chapter is open. Asked for as a page turn, every dark spot
+-- on it turns over a second time: a flash, right at the start of a chapter. Asked for as a small change,
+-- the screen only moves what's different, and nothing is. That holds until its first page is there.
+local theirs
+function Room.softly()
+    if theirs or type(UIManager._refresh) ~= "function" then return end
+    theirs = UIManager._refresh
+    local ask = theirs
+    UIManager._refresh = function(this, mode, ...) return ask(this, mode and "ui", ...) end
+    Safe.later(15, "a new chapter", Room.loud) -- also when it never opens
+end
+function Room.loud()
+    if theirs then UIManager._refresh = theirs; theirs = nil end
 end
 
 return Room

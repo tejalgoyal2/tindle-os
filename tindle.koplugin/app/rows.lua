@@ -35,15 +35,16 @@ function Rows:compose()
         for j = #self.hits, 1, -1 do if self.hits[j].what == "" then table.remove(self.hits, j) end end
         if r.head then self:text(r.head, M, y + px(64), 44, { face = "display" })
         else
-            if r.icon then self:icon(r.icon, M + px(30), y + px(52), 54, 0x44) end
+            local off = r.flip and r.steps() == 0
+            if r.flip then self:rect(M - px(14), y + px(12), px(130) + self:text(r.text, 0, 0, 42, { measure = true }), px(72), self.MIST, 30) end -- its name is the button
+            if r.icon then self:icon(r.icon, M + px(30), y + px(48), 54, off and 0xAA or 0x44) end
             local right = W - M
             if r.on ~= nil then self:switch(right - px(96), y + px(46), r.on); right = right - px(120) end
             if r.value then right = right - self:text(r.value, right, y + px(60), 34, { align = "right", color = self.GREY, width = W * 0.5 }) - px(24) end
-            self:text(r.text, x, y + px(60), 42, { width = right - x })
+            self:text(r.text, x, y + px(60), 42, { width = right - x, color = off and self.GREY })
             if r.note then self:text(r.note, x, y + px(103), 30, { color = self.GREY, width = W - M - x }) end
             if r.go then self:hit(0, y, W, h, "do", r.go) end
-            if r.flip then -- its name and its picture are the switch
-                self:switch(right - px(96), y + px(46), r.steps() > 0)
+            if r.flip then
                 self:hit(0, y, W, px(72), "flip", r)
                 self:hit(0, y, M + px(66), h, "flip", r)
             end

@@ -1,8 +1,9 @@
 --[[
-What comes up when you tap the top or the bottom of a page: where you are, single pages and whole chapters
-back and forth, the light, and a way out. How the page looks and a few tools are behind More. It takes the
+What comes up when you tap the top or the bottom of a page: the time, where you are, single pages and whole
+chapters back and forth, the light, and a way out. How the page looks and the tools are behind More. It takes the
 place of KOReader's menus and of its status line.
 ]]
+local Device = require("device")
 local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 local Library = require("tindle/library")
@@ -28,7 +29,7 @@ function BookMenu:init()
     self.manga = item and item.shelf == "manga" and item or nil
     self.bar_high = px(374) + (Light.has() and ROW or 0) + (self.manga and px(104) or 0)
     local rows = (Light.warms() and 1 or 0) + (self.flows and 2 or self.manga and 4 or 2)
-    self.tall = self.whole and self.bar_high + rows * ROW + px(250) or self.bar_high
+    self.tall = self.whole and self.bar_high + rows * ROW + px(390) or self.bar_high
     Page.init(self)
 end
 
@@ -36,19 +37,13 @@ function BookMenu:send(name, ...) self.ui:handleEvent(Event:new(name, ...)) end
 -- Does this book go from right to left? Then so does the bar.
 function BookMenu:backwards() return self.ui.view and self.ui.view.inverse_reading_order == true and self.manga ~= nil end
 
--- "12 min", going by how long your pages in this book take you.
-local function left(ui, pages)
-    local each = ui.statistics and tonumber(ui.statistics.avg_time)
-    if not each or each ~= each or each <= 0 or pages < 1 then return end
-    local min = math.max(1, math.floor(each * pages / 60 + 0.5))
-    return min < 90 and min .. " " .. _("min") or math.floor(min / 60 + 0.5) .. " " .. _("hours")
-end
-
 function BookMenu:bar()
     local W, M, ui = self.W, self.M, self.ui
     local now, pages = Safe.call("page", function() return ui:getCurrentPage() end) or 1, Safe.call("pages", function() return ui.document:getPageCount() end) or 1
     local title = self.manga and self.manga.series .. (self.manga.label and ", " .. require("tindle/series").called(self.manga) or "") or ui.doc_props and ui.doc_props.display_title or ""
-    self:text(self.manga and title or title:match("^(.-):%s") or title, W / 2, px(90), 40, { face = "display", width = W - 2 * M, align = "center" })
+    self:text(self.manga and title or title:match("^(.-):%s") or title, W / 2, px(90), 40, { face = "display", width = W - 2 * M - px(400), align = "center" })
+    self:text(Page.clock(os.date("%H:%M")), M, px(90), 36, { bold = true })
+    self:text((tonumber(Device:getPowerDevice():getCapacity()) or 0) .. "%", W - M, px(90), 34, { align = "right", color = self.GREY })
     -- The way through the book, with somebody walking it. An arrow is one page, for a book from right to
     -- left too: whatever side you tap on the page itself.
     local y, from, long = px(178), M + px(84), W - 2 * M - px(168)
@@ -60,10 +55,14 @@ function BookMenu:bar()
     self:rect(back and from + long - far or from, y - px(5), far, px(10), self.SLATE, 5)
     Scene.stand(self.bb, "walker", at, y + px(8), px(74), 0x22, 250, back)
     self:hit(from - px(10), y - px(46), long + px(20), px(92), "goto", { from = from, long = long, max = pages - 1, back = back })
-    local rest = pages - now
-    local time = left(ui, rest)
-    self:text(_("Page") .. " " .. now .. " " .. _("of") .. " " .. pages, from, y + px(58), 32, { color = self.GREY })
-    self:text(rest < 1 and _("Last page") or rest .. " " .. _("left") .. (time and ", " .. _("about") .. " " .. time or ""), from + long, y + px(58), 32, { color = self.GREY, align = "right" })
+    -- A tap on the page number asks which page you want. After a jump there's a way back.
+    local rest, was = pages - now, self.app.was
+    local nw = self:text(_("Page") .. " " .. now .. " " .. _("of") .. " " .. pages, from, y + px(58), 32, { color = self.GREY })
+    self:hit(from - px(20), y + px(20), nw + px(40), px(60), "event", "ShowGotoDialog")
+    if was and was.page ~= now and (self.app.turns or 0) - was.turns < 8 then
+        local bw = self:text(_("Back to page") .. " " .. was.page, from + long, y + px(58), 32, { align = "right", bold = true })
+        self:hit(from + long - bw - px(20), y + px(20), bw + px(40), px(60), "return", was.page)
+    else self:text(rest < 1 and _("Last page") or rest .. " " .. _("left"), from + long, y + px(58), 32, { color = self.GREY, align = "right" }) end
     y = px(256)
     if Light.has() then self:lamp(y, _("Light"), "i-light", Light.get(), "light"); y = y + ROW end
     -- The chapters on either side, by name, so nobody leaves this one by accident.
@@ -81,9 +80,8 @@ function BookMenu:bar()
         end
         y = y + px(104)
     end
-    -- A way out, a way around, a closer look, and everything else.
+    -- A way out, a way around, and everything else.
     local keys = { { _("Home"), "home", nil, "i-home" }, { self.manga and _("Chapters") or _("Contents"), self.manga and "series" or "event", "ShowToc", "i-list" } }
-    if Zoom.can(ui) then keys[#keys + 1] = { _("Zoom"), "zoomin", nil, "i-search" } end
     keys[#keys + 1] = { self.whole and _("Less") or _("More"), "whole", nil, self.whole and "i-minus" or "i-more" }
     local gap = px(14)
     local w = (W - 2 * M - (#keys - 1) * gap) / #keys
@@ -139,16 +137,28 @@ function BookMenu:compose()
         end
     end
     local marked = ui.bookmark and Safe.call("the bookmark", function() return ui.view.dogear_visible end)
-    local tools = { self.flows and { "i-search", _("Find"), "ShowFulltextSearchInput" } or { "i-refresh", _("Clean screen"), "clean" }, { "i-mark", marked and _("Remove bookmark") or _("Bookmark"), "ToggleBookmark" },
-        { "i-list", _("Bookmarks"), "ShowBookmark" }, { "i-night", _("Dark"), "ToggleNightMode" } }
-    local w = (W - 2 * M) / #tools
+    local Sleep = require("tindle/sleep")
+    local tools = {}
+    local function tool(t) tools[#tools + 1] = t end
+    if Zoom.can(ui) then tool{ "i-search", _("Zoom"), "zoomin" } end
+    if self.flows then tool{ "i-search", _("Find"), "event", "ShowFulltextSearchInput" } end
+    if ui.thumbnail then tool{ "i-grid", _("All pages"), "event", "ShowPageBrowser" } end
+    tool{ "i-mark", marked and _("Remove bookmark") or _("Bookmark"), "event", "ToggleBookmark" }
+    tool{ "i-list", _("Bookmarks"), "event", "ShowBookmark" }
+    tool{ "i-night", _("Dark"), "event", "ToggleNightMode" }
+    tool{ "i-wand", _("Clean screen"), "clean" }
+    -- What the Kindle shows while it sleeps: the cover of what you're reading, or this very page.
+    if Sleep.can() then tool{ "i-moon", _("Cover asleep"), "cover", nil, Sleep.covers() } end
+    if self.manga then tool{ "i-picture", _("Wallpaper"), "wallpaper" } end
+    local w = (W - 2 * M) / 4
     for i, t in ipairs(tools) do
-        local tx = M + (i - 0.5) * w
-        self:icon(t[1], tx, y + px(44), 54, 0x33)
-        self:text(t[2], tx, y + px(108), 28, { align = "center", width = w - px(8) })
-        self:hit(tx - w / 2, y, w, px(130), "event", t[3])
+        local tx, ty = M + ((i - 1) % 4 + 0.5) * w, y + math.floor((i - 1) / 4) * px(140)
+        if t[5] then self:rect(tx - px(66), ty + px(6), px(132), px(74), self.PALE, 36) end
+        self:icon(t[1], tx, ty + px(44), 54, 0x33)
+        self:text(t[2], tx, ty + px(112), 28, { align = "center", bold = t[5], width = w - px(8) })
+        self:hit(tx - w / 2, ty, w, px(136), t[3], t[4])
     end
-    y = y + px(140)
+    y = y + px(280)
     if self.flows then self:text(_("Use this look for new books"), M, y + px(56), 32, { color = self.GREY }); self:hit(0, y, W * 0.55, px(90), "always")
     elseif self.manga then self:text(_("Stays like this for the whole series"), M, y + px(56), 32, { color = self.GREY }) end
     self:text(_("KOReader's menu"), W - M, y + px(56), 32, { align = "right", color = self.GREY }); self:hit(W * 0.6, y, W * 0.4, px(90), "koreader")
@@ -197,9 +207,14 @@ function BookMenu:tapped(what, arg, ges)
         UIManager:show(BookMenu:new{ app = self.app, ui = ui, whole = not self.whole })
         return
     elseif what == "series" then self:shut(); self.app:toSeries(self.manga) return
-    elseif what == "event" and arg == "clean" then
+    elseif what == "clean" then
         self:shut()
-        UIManager:setDirty("all", "full")
+        UIManager:nextTick(Safe.wrap("cleaning the screen", function() self.app:clean() end)) -- once this panel is gone
+        return
+    elseif what == "cover" then require("tindle/sleep").toggleCover(self.app)
+    elseif what == "wallpaper" then
+        self:shut()
+        require("tindle/walls").keep(self.app, ui)
         return
     elseif what == "event" then
         if arg ~= "ToggleBookmark" and arg ~= "ToggleNightMode" then self:shut() end
@@ -207,13 +222,15 @@ function BookMenu:tapped(what, arg, ges)
     elseif what == "leaf" then
         local to = (ui:getCurrentPage() or 1) + arg
         if to >= 1 and to <= ui.document:getPageCount() then self:send("GotoPage", to) end
+    elseif what == "return" then self.app.was = nil; self:send("GotoPage", arg)
     elseif what == "zoomin" then
         self:shut()
         UIManager:show(Zoom:new{ app = self.app, ui = ui })
         return
     elseif what == "flip" then Light.flip(arg); what = arg
     elseif what == "goto" then
-        self.app.jumped = true
+        local was = self.app.was -- where you were before you began to jump about
+        if not was or (self.app.turns or 0) - was.turns >= 8 then self.app.was = { page = ui:getCurrentPage(), turns = self.app.turns or 0 } end
         if ui.link then ui.link:addCurrentLocationToStack() end
         local along = (ges.pos.x - arg.from) / arg.long * arg.max
         if arg.back then along = arg.max - along end

@@ -134,9 +134,9 @@ function Page:crumb(name)
     self:hit(0, 0, px(440), px(100), "back")
 end
 
--- Top right on every page: how full the battery is, and beside it the way straight back into what
--- you're reading. `label` and `what` make that something else.
-function Page:corner(label, what, icon)
+-- Top right on every page: how full the battery is, the time, and the way straight back into what
+-- you're reading.
+function Page:corner()
     local power, W, M, ink = Device:getPowerDevice(), self.W, self.M, self.SKY
     local full = tonumber(power:getCapacity()) or 0
     self:frame(W - M - px(46), px(41), px(40), px(24), 3, 6, ink)
@@ -145,21 +145,48 @@ function Page:corner(label, what, icon)
     local x = W - M - px(58)
     x = x - self:text(full .. "%", x, px(64), 30, { align = "right", color = ink })
     self:hit(x - px(8), 0, W - x + px(8), px(100), "power")
+    -- What's under the time is kept, so the next minute can be written without drawing the page again.
+    local wide = math.floor(self:text(Page.clock("00:00"), 0, 0, 32, { bold = true, measure = true }) + px(8))
+    x = math.floor(x - px(26) - wide)
+    self.dial = { x = x, y = px(28), w = wide, h = px(50), under = Blitbuffer.new(wide, px(50), Blitbuffer.TYPE_BB8) }
+    self.dial.under:blitFrom(self.bb, 0, 0, x, px(28), wide, px(50))
+    self:hands()
     local busy = self.app:busy()
-    if busy then self:text(busy, x - px(28), px(64), 32, { align = "right", color = ink, width = px(420) }) return end
-    if not label then
-        local book = self.app:currentBook()
-        if not book then return end
-        label = (book.title:match("^(.-):%s") or book.title) .. (book.label and " " .. book.label or "")
-    end
-    local tw = self:text(label, 0, 0, 32, { measure = true, width = px(340) })
+    if busy then self:text(busy, x - px(28), px(64), 32, { align = "right", color = ink, width = px(360) }) return end
+    local book = self.app:currentBook()
+    if not book then return end
+    local label = (book.title:match("^(.-):%s") or book.title) .. (book.label and " " .. book.label or "")
+    local tw = self:text(label, 0, 0, 32, { measure = true, width = px(300) })
     local w = tw + px(86)
     x = x - px(28) - w
     self:frame(x, px(24), w, px(58), 3, 29, ink)
-    self:icon(icon or "i-book", x + px(38), px(53), 34, ink.a)
-    self:text(label, x + px(64), px(64), 32, { color = ink, width = px(340) })
-    self:hit(x - px(14), 0, w + px(22), px(100), what or "resume")
+    self:icon("i-book", x + px(38), px(53), 34, ink.a)
+    self:text(label, x + px(64), px(64), 32, { color = ink, width = px(300) })
+    self:hit(x - px(14), 0, w + px(22), px(100), "resume")
 end
+
+-- The time in the corner. It moves on by itself, once a minute while a page is up, and only its own
+-- small spot on the screen changes.
+function Page:hands()
+    local d = self.dial
+    self.bb:blitFrom(d.under, d.x, d.y, 0, 0, d.w, d.h)
+    self:text(Page.clock(os.date("%H:%M")), d.x + d.w, px(64), 32, { align = "right", bold = true, color = self.SKY })
+end
+function Page:minute()
+    self:still()
+    if not self.place or self.tall then return end
+    self.tock = Safe.later(61 - os.time() % 60, "the clock", function()
+        self.tock = nil
+        if self.bb and self.dial then
+            local d = self.dial
+            self:hands()
+            local part = Geom:new{ x = d.x, y = d.y, w = d.w, h = d.h }
+            UIManager:setDirty(self, function() return "ui", part end)
+        end
+        self:minute()
+    end)
+end
+function Page:still() if self.tock then UIManager:unschedule(self.tock); self.tock = nil end end
 
 -- Controls ---------------------------------------------------------------------------------
 
@@ -244,6 +271,7 @@ function Page:via() return Features.underMore(self.place) and _("More") or nil e
 -- The places along the bottom: a drawing and its name, with a soft patch under the one you're in.
 function Page:places()
     local list, at = { { "home", _("Today") }, { "shelves", _("Library") } }, self.place
+    if require("tindle/prefs").get("start", "page") == "shelves" then list[1], list[2] = list[2], list[1] end -- home comes first
     for _i, f in ipairs((Features.split())) do list[#list + 1] = f end
     list[#list + 1] = { "more", _("More") }
     if Features.underMore(at) then at = "more" end
@@ -272,7 +300,7 @@ function Page:draw()
         on.problem = (self.place or "page") .. ": " .. self.broken
         logger.err("Tindle:", on.problem)
         self.bb:fill(self.WHITE)
-        self.hits = {}
+        self.hits, self.dial = {}, nil
         self:para(_("This page couldn't be drawn. Everything you've written down is safe. Sync from More; a fix may be waiting."), self.M, px(260), self.W - 2 * self.M, 46)
     end
     if self.place then self:places() end
@@ -286,9 +314,14 @@ function Page:paintTo(bb, x, y)
     end)
 end
 
+-- Let go of the picture.
+function Page:wipe()
+    if self.bb then self.bb:free(); self.bb = nil end
+    if self.dial then self.dial.under:free(); self.dial = nil end
+end
 -- Draw again. Naming the part that changed keeps the rest of the screen still.
 function Page:refresh(x, y, w, h)
-    if self.bb then self.bb:free(); self.bb = nil end
+    self:wipe()
     local part = Geom:new{ x = math.floor(x or 0), y = math.floor(y or 0) + self.lift, w = math.floor(w or self.W), h = math.floor(h or self.H) }
     UIManager:setDirty(self, function() return "ui", part end)
 end
@@ -296,10 +329,12 @@ end
 function Page:onShow()
     local part = Geom:new{ x = 0, y = self.lift, w = self.W, h = self.H }
     UIManager:setDirty(self, function() return self.tall and "ui" or "full", part end)
+    self:minute()
     return true
 end
 function Page:onCloseWidget()
-    if self.bb then self.bb:free(); self.bb = nil end
+    self:still()
+    self:wipe()
     if self.tall then
         local part = Geom:new{ x = 0, y = self.lift, w = self.W, h = self.H }
         UIManager:setDirty(nil, function() return "ui", part end)
@@ -346,16 +381,16 @@ function Page:onHold(_, ges)
     return true
 end
 -- The same everywhere: from the top edge down is the light and everything else, from the bottom edge up
--- is Today, and to the right is back. What's left over is for the page itself.
+-- is home, and to the right is back. What's left over is for the page itself.
 function Page:onSwipe(_, ges)
     local way = ges.direction
     if self.tall then if way == "south" then self:shut() end return true end
     if way == "south" and ges.pos.y < self.H / 6 and self.place then if self.place ~= "more" or self.deep then self:safely(function() self.app:go("more") end) end
-    elseif way == "north" and ges.pos.y > self.H - Page.NAV - px(40) and self.place and (self.place ~= "home" or self.deep) then self:safely(function() self.app:go("home") end)
+    elseif way == "north" and ges.pos.y > self.H - Page.NAV - px(40) and self.place then self:safely(function() self.app:home() end)
     elseif self.swiped then self:safely(self.swiped, way, ges)
     elseif way == "east" and (self.deep or self:via()) then self:safely(self.back) end
     return true
 end
-function Page:back() self.app:go(Features.underMore(self.place) and "more" or "home") end
+function Page:back() if Features.underMore(self.place) then self.app:go("more") else self.app:home() end end
 
 return Page

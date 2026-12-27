@@ -10,11 +10,11 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 
 ## What it does
 
-- **Today:** the month in a look you choose, with your to-dos and habits.
+- **Today:** the month in a look you choose, with your to-dos and habits. One tap away, the whole month with everything in it. Home can open either, or the library.
 - **Library:** your books drawn as a bookcase, with tags. Manga stand as boxes, covers or numbered spines, and open as a list, covers or numbers.
-- **In a book:** a thin line that shows how far you are, and a reading bar with single pages, chapters and the light. Text, bookmarks and the rest are under More. Only one chapter stays in memory.
+- **In a book:** one line on top with the title, time, page and battery, and a reading bar with single pages, chapters and the light. Text, bookmarks and the rest are under More. Only one chapter stays in memory.
 - **Manga:** hold a page to look closer, with a small map of the page. The next chapter is there without a loading note. Pages made for the screen are shown dot for dot, and thin letters can be made crisp or bold.
-- **Habits:** a year of small squares. Some habits, like reading, tick themselves.
+- **Habits:** two weeks of boxes to tick, or a year of small squares. Some habits, like reading, tick themselves.
 - **Words:** 126 everyday words with how to say them, and 23 sound lessons.
 - **Sudoku:** puzzles made on the Kindle, hints that explain themselves, and a puzzle for each day.
 - **Focus, Music, Claude:** a focus timer, buttons for Spotify playing somewhere else, and how much of your Claude plan is used. Any extra page can be moved or switched off.

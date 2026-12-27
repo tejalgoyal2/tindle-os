@@ -10,14 +10,14 @@ end
 local Prefs = {}
 
 -- KOReader's own line at the bottom of a book can show ten things at once, and every tap on it changes
--- it. Ours is the page and nothing else, and a tap there opens the reading bar (app.lua).
+-- it. Ours is the time and the page, and a tap there opens the reading bar (app.lua).
 function Prefs.footer()
     local f = G_reader_settings:readSetting("footer")
     f = type(f) == "table" and f or {}
     for _, name in ipairs{ "battery", "book_author", "book_chapter", "book_time_to_read", "book_title", "bookmark_count", "chapter_progress", "chapter_time_to_read", "frontlight",
-        "frontlight_warmth", "mem_usage", "pages_left", "pages_left_book", "percentage", "time", "wifi_status", "custom_text", "additional_content", "page_turning_inverted", "dynamic_filler",
+        "frontlight_warmth", "mem_usage", "pages_left", "pages_left_book", "percentage", "wifi_status", "custom_text", "additional_content", "page_turning_inverted", "dynamic_filler",
         "chapter_progress_bar", "bottom_horizontal_separator", "skim_widget_on_hold", "auto_refresh_time", "toc_markers" } do f[name] = false end
-    f.page_progress, f.disable_progress_bar, f.all_at_once, f.lock_tap, f.reclaim_height, f.align = true, true, false, true, false, "center"
+    f.page_progress, f.time, f.disable_progress_bar, f.all_at_once, f.lock_tap, f.reclaim_height, f.align, f.item_prefix = true, true, true, true, true, false, "center", "compact_items"
     G_reader_settings:saveSetting("footer", f)
 end
 
@@ -28,6 +28,12 @@ local FIELDS = {
             set = function(v) G_reader_settings:saveSetting("twelve_hour_clock", not v) end,
         },
     },
+    start = { -- what Home opens
+        page = {
+            get = function() local p = Store.file:readSetting("start_page"); return (p == "shelves" or p == "month") and p or "home" end,
+            set = function(v) Store.keep("start_page", v) end,
+        },
+    },
     reading = {
         size = plain("copt_font_size", 22),
         lines = plain("copt_line_spacing", 100),
@@ -35,11 +41,24 @@ local FIELDS = {
             get = function() local m = G_reader_settings:readSetting("copt_h_page_margins"); return type(m) == "table" and m[1] or 10 end,
             set = function(v) G_reader_settings:saveSetting("copt_h_page_margins", { v, v }) end,
         },
-        footer = {
-            get = function() return (G_reader_settings:readSetting("reader_footer_mode") or 1) ~= 0 end,
-            set = function(v) Prefs.footer(); G_reader_settings:saveSetting("reader_footer_mode", v and 1 or 0) end,
+        -- What a page shows besides itself: "top" one line with the title, the time, the page and the battery,
+        -- "small" only the time and the page, "off" nothing. Never two lines at once. In a book the top line is
+        -- KOReader's own, and the text makes room for it (0 is on); in a manga it's ours (line.lua).
+        books = {
+            get = function()
+                if G_reader_settings:readSetting("copt_status_line") == 0 then return "top" end
+                return (G_reader_settings:readSetting("reader_footer_mode") or 1) ~= 0 and "small" or "off"
+            end,
+            set = function(v)
+                Prefs.footer()
+                G_reader_settings:saveSetting("copt_status_line", v == "top" and 0 or 1)
+                G_reader_settings:saveSetting("reader_footer_mode", v == "small" and 1 or 0)
+            end,
         },
-        line = { get = function() return G_reader_settings:nilOrTrue("tindle_line") end, set = function(v) G_reader_settings:saveSetting("tindle_line", v) end },
+        manga = {
+            get = function() local v = Store.file:readSetting("manga_line"); return (v == "small" or v == "off") and v or "top" end,
+            set = function(v) Store.keep("manga_line", v) end,
+        },
         clean = { get = function() return (UIManager:getRefreshRate()) end, set = function(v) UIManager:setRefreshRate(v, v) end },
         dark = {
             low = 0, high = 3,
@@ -75,6 +94,9 @@ local FIELDS = {
         },
     },
 }
+
+-- Once, with version 2.1: books and manga both get the line along the top, and nothing at the bottom.
+function Prefs.oneLine() FIELDS.reading.books.set("top"); FIELDS.reading.manga.set("top") end
 
 function Prefs.get(kind, name) return FIELDS[kind][name].get() end
 

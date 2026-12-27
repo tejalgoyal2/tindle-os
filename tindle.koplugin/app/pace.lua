@@ -1,12 +1,12 @@
--- How your reading goes: today, the last two weeks, and when you'd be done at this pace. All of it from
--- what's already written down; nothing is measured for it.
+-- How your reading goes: today, the last two weeks, and what you finished. All of it from what's already
+-- written down; nothing is measured for it.
 local Library = require("tindle/library")
 local Page = require("tindle/page")
 local Store = require("tindle/store")
 local _ = require("gettext")
 local px = Page.px
 
-local Pace = Page:extend{ place = "home", deep = true }
+local Pace = Page:extend{ place = "habits", deep = true }
 local DAYS = 14
 
 local function minutes(day) local r = Store.reading[day] return r and math.floor((r.seconds or 0) / 60 + 0.5) or 0 end
@@ -20,18 +20,9 @@ function Pace.run()
     return n
 end
 
--- A series at this pace: how many chapters a day, and the day you'd reach the last one that's here.
-function Pace.done(series, days)
-    local since, n = os.time() - days * 86400, 0
-    for _i, it in ipairs(series.items) do if (it.rec.read or 0) > 0.97 and (it.rec.on or 0) >= since then n = n + 1 end end
-    local left = #series.items - series.done
-    if n < 2 or left < 1 then return nil, n, left end
-    return os.time() + math.ceil(left / (n / days)) * 86400, n, left
-end
-
 function Pace:compose()
     local W, M, today = self.W, self.M, Store.today()
-    self:header(_("Your reading"), "pace", 61, px(262), _("Today"))
+    self:header(_("Your reading"), "pace", 61, px(262), _("Habits"))
     local week = 0
     for i = 0, 6 do week = week + minutes(Store.shift(today, -i)) end
     local y, w, run = px(322), (W - 2 * M) / 3, Pace.run()
@@ -58,28 +49,21 @@ function Pace:compose()
     end
     y = y + high + px(110)
 
-    -- What you're in, and where it's going.
+    -- What you're in.
     local book = self.app:currentBook()
     if book then
         local item = Library.find(book.file)
         local series
         if item and item.shelf == "manga" then for _i, s in ipairs(Library.scan().manga) do if s.name == item.series then series = s end end end
         local along = series and series.done / #series.items or book.read or 0
-        self:rect(M, y, W - 2 * M, px(230), self.MIST, 30)
+        self:rect(M, y, W - 2 * M, px(190), self.MIST, 30)
         self:text(series and series.name or book.title, M + px(36), y + px(70), 48, { face = "display", width = W - 2 * M - px(72) })
         self:rect(M + px(36), y + px(100), W - 2 * M - px(72), px(12), self.PALE, 6)
         if along > 0 then self:rect(M + px(36), y + px(100), math.max(px(12), (W - 2 * M - px(72)) * along), px(12), self.SLATE, 6) end
-        local first, second = math.floor(along * 100 + 0.5) .. "%", nil
-        if series then
-            first = series.done .. " " .. _("of") .. " " .. #series.items .. " " .. _("chapters read")
-            local on, n, left = Pace.done(series, DAYS)
-            if left == 0 then second = _("All caught up")
-            elseif on then second = _("Done around") .. " " .. (os.date("%d %B", on):gsub("^0", "")) .. ", " .. _("at") .. " " .. string.format("%.1f", n / DAYS):gsub("%.0$", "") .. " " .. _("a day") end
-        end
-        self:text(first, M + px(36), y + px(162), 34, { color = self.GREY })
-        if second then self:text(second, M + px(36), y + px(204), 34, { width = W - 2 * M - px(72) }) end
-        self:hit(M, y, W - 2 * M, px(230), "resume")
-        y = y + px(290)
+        local says = series and series.done .. " " .. _("of") .. " " .. #series.items .. " " .. _("chapters read") or math.floor(along * 100 + 0.5) .. "%"
+        self:text(series and series.done == #series.items and _("All caught up") or says, M + px(36), y + px(156), 34, { color = self.GREY })
+        self:hit(M, y, W - 2 * M, px(190), "resume")
+        y = y + px(250)
     end
 
     -- What you finished last. A run of chapters is one line.
@@ -104,6 +88,6 @@ function Pace:compose()
         end
     end
 end
-function Pace:back() self.app:go("home") end
+function Pace:back() self.app:go("habits") end
 
 return Pace

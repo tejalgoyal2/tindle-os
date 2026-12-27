@@ -6,7 +6,7 @@ import { music } from "./music.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 const FEATURES = [
-  ["habits", "Habits", "A year of squares for each habit"],
+  ["habits", "Habits", "Two weeks to tick, or your year"],
   ["words", "Words", "Five new words a day"],
   ["sudoku", "Sudoku", "A new puzzle every day"],
   ["focus", "Focus timer", "Work, then rest"],

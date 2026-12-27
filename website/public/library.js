@@ -32,10 +32,18 @@ function everything() {
   }
   for (const s of sets.values()) { s.list.sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || inOrder(a.name, b.name)); s.on = Math.max(...s.list.map((b) => b.on ?? 0)); }
   const chosen = state.book.s.get("manga")?.fronts;
-  for (const s of out.manga) if (chosen && Object.hasOwn(chosen, s.name)) s.front = "covers/" + chosen[s.name];
+  for (const s of out.manga) s.front = chosen && Object.hasOwn(chosen, s.name) ? "covers/" + chosen[s.name] : opener(s.list)?.cover;
   const recent = (a, b) => (b.on ?? 0) - (a.on ?? 0) || inOrder(a.title ?? "", b.title ?? "");
   for (const k of Object.keys(out)) out[k] = out[k].map((s) => (k !== "manga" && s.list?.length === 1 ? s.list[0] : s)).sort(recent);
   return out;
+}
+
+// The chapter with the cover of the volume you're in, the way the Kindle finds it: from the chapter you're
+// in back to one that begins a volume.
+export function opener(list) {
+  let at = list.reduce((best, b, i) => ((b.on ?? 0) > (list[best].on ?? 0) ? i : best), 0);
+  if ((list[at]?.read ?? 0) > 0.97 && list[at + 1]) at++;
+  return list.slice(0, at + 1).findLast((b) => b.opens) ?? list[0];
 }
 
 // The book you're in.
@@ -68,7 +76,7 @@ const button = (textContent, onclick, key, label) => { const b = make("button", 
 const chapter = (b, i) => (b.label ? `Chapter ${b.label}` : b.title ?? b.name ?? `Chapter ${i + 1}`);
 // One chapter in a line: its cover, its name, where it is, and what you can do with it.
 function line(b, i) {
-  const name = chapter(b, i), where = [b.remove ? LEAVES : b.waiting && !b.there ? "Arrives with the next sync" : b.read > 0.97 ? "Read" : b.read > 0 ? `${Math.round(b.read * 100)}%` : "New", b.size > 0 && size(b.size)].filter(Boolean).join(", ");
+  const name = chapter(b, i), where = [b.remove ? LEAVES : b.waiting && !b.there ? "Arrives with the next sync" : b.read > 0.97 ? "Read" : b.read > 0 ? `${Math.round(b.read * 100)}%` : "New", b.opens && "begins a volume", b.size > 0 && size(b.size)].filter(Boolean).join(", ");
   const read = b.read > 0.97, key = b.id;
   return make("li", {}, make("span", { className: "thumb" }, b.cover ? make("img", { src: "/api/" + b.cover, alt: "", loading: "lazy", onerror: (e) => e.target.remove() }) : null),
     make("span", { className: "what" }, make("strong", { textContent: name }), make("small", { textContent: where })),

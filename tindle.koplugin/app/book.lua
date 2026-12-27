@@ -23,6 +23,7 @@ function Book:compose()
     local cw, ch = px(320), px(480)
     self:cover(item.id, rec.title or item.name, M, px(66), cw, ch, true)
     Scene.stroke(self.bb, { { M, px(66) }, { M + cw, px(67) }, { M + cw - px(1), px(66) + ch }, { M, px(65) + ch }, { M, px(66) } }, px(4), 0x22, 7, px(1.4))
+    self:hit(M, px(66), cw, ch, "front")
     self.app:fill({ item }, self)
     local x = M + cw + px(48)
     local room = W - M - x
@@ -39,15 +40,17 @@ function Book:compose()
     self:button(read > 0.97 and _("Read it again") or read > 0 and _("Carry on reading") or _("Start reading"), x, px(446), room, px(104), "read", nil, true, "i-book")
     local w = (W - 2 * M - px(24)) / 2
     self:button(read > 0.97 and _("Mark as not read") or _("Mark as finished"), M, px(586), w, px(92), "mark", nil, false, "i-check")
-    if self.series then self:button(_("Read up to here"), M + w + px(24), px(586), w, px(92), "upto", nil, false, "i-shelves")
+    if self.series then self:button(_("Read up to here"), M + w + px(24), px(586), w, px(92), "upto", nil, false, "i-check")
     else self:button(_("Tags"), M + w + px(24), px(586), w, px(92), "tags", nil, false, "i-tag") end
-    -- Begun, but not now: back between the others. The open chapter can't be taken away from under you.
-    local both, open = not self.series and read > 0 and read <= 0.97, self.app.ui.document
-    if both then
+    -- Begun, but not now: back between the others. A chapter can carry the cover of its volume. The open one
+    -- can't be taken away from under you.
+    local both, open = self.series ~= nil or read > 0 and read <= 0.97, self.app.ui.document
+    if self.series then self:button(rec.opens and _("Not a new volume") or _("Begins a volume"), M, px(700), w, px(92), "opens", not rec.opens, false, "i-shelves")
+    elseif both then
         local later = Library.isLater(item)
         self:button(later and _("Put in Reading now") or _("Put back in To read"), M, px(700), w, px(92), "later", not later, false, later and "i-book" or "i-undo")
     end
-    if open and open.file == item.file then self:text(_("This is the one you have open."), M, px(756), 34, { color = self.GREY })
+    if open and open.file == item.file then self:text(_("This is the one you have open."), both and M + w + px(24) or M, px(756), 34, { color = self.GREY, width = both and w or W - 2 * M })
     else self:button(_("Remove from the Kindle"), both and M + w + px(24) or M, px(700), both and w or W - 2 * M, px(92), "remove", nil, false, "i-bin") end
 end
 
@@ -90,6 +93,8 @@ function Book:tapped(what, arg)
         Store.save()
         self:done()
     elseif what == "later" then Library.putOff(item, arg); self:done()
+    elseif what == "opens" then Library.opens(item, arg); Store.save(); self:done()
+    elseif what == "front" then app:showCover(item)
     elseif what == "tags" then
         self:shut()
         UIManager:show(require("tindle/tagcard"):new{ app = app, thing = item, title = item.rec.title or item.name })

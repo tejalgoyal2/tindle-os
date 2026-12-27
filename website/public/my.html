@@ -29,7 +29,7 @@
     <div class="bar">
       <a class="name" href="#kindle">Tindle OS</a>
       <nav aria-label="Pages">
-        <a href="#kindle" class="i-kindle">Kindle</a><a href="#today" class="i-check">To-dos</a><a href="#library" class="i-shelves">Library</a><a href="#words" class="i-sound">Words</a><a href="#notes" class="i-pencil">Notes</a>
+        <a href="#kindle" class="i-kindle">Kindle</a><a href="#today" class="i-check">To-dos</a><a href="#library" class="i-shelves">Library</a><a href="#words" class="i-sound">Words</a><a href="#notes" class="i-pencil">Notes</a><a href="#help" class="i-help">Help</a>
       </nav>
       <p id="status" role="status"></p>
       <button id="settings-open" class="plain i-more">Settings</button>
@@ -65,7 +65,7 @@
         <p class="problem" role="alert"></p>
         <div id="gallery"></div>
         <details id="made" hidden><summary>Ready-made ones</summary><div id="prints"></div></details></details>
-      <details class="group" id="on-part"><summary><h2>Pages</h2><span></span></summary>
+      <details class="group" id="on-part"><summary><h2>Home and pages</h2><span></span></summary><div id="opens"></div><h3>Pages</h3>
         <p class="quiet">Three fit in the bar at the bottom of the Kindle, next to Today, Library and More.</p>
         <p id="bar-says" role="status"></p>
         <div id="features"></div>
@@ -149,6 +149,10 @@
     <section id="learn"></section>
   </main>
 
+  <main id="help" hidden>
+    <input type="search" placeholder="What does clean screen do?" aria-label="Search the help"><p id="help-says" class="quiet" role="status"></p>
+    <div id="answers"></div>
+  </main>
 </div>
 
 <dialog id="series"><div class="top"><h2></h2><button class="plain" data-close>Close</button></div><p class="quiet"></p><div class="chapters"></div>
@@ -170,7 +174,7 @@
   <h3>This website</h3>
   <p id="version"></p>
   <div class="row"><button id="backup" class="line">Download a backup</button><button id="logout" class="line">Sign out</button><button id="logout-all" class="plain">Sign out everywhere</button></div>
-  <p class="quiet links"><a href="/guide">Guide</a><a href="/?home">Homepage</a></p>
+  <p class="quiet links"><a href="/guide">The whole guide on one page</a><a href="/?home">Homepage</a></p>
 </dialog>
 <div id="drop" hidden><p>Drop to send to your Kindle</p></div>
 </body>

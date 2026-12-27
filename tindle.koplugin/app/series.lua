@@ -53,19 +53,19 @@ function Series:compose()
     self:corner()
     local cw, ch, top = px(256), px(384), px(108)
     self:rect(M - px(6), top - px(6), cw + px(12), ch + px(12), self.WHITE, 10)
-    local front, chosen = Library.front(s)
+    local front, chosen, opener = Library.front(s)
     self:cover(front, s.name, M, top, cw, ch, true)
-    local missing = { s.items[1], Library.scan().by[chosen or ""] } -- a chosen chapter may not have its cover yet
+    self:hit(M, top, cw, ch, "front")
+    local missing = { opener, Library.scan().by[chosen or ""] } -- a chosen chapter may not have its cover yet
     local x = M + cw + px(40)
     self:text(s.name, x, px(176), 68, { face = "display", color = self.SKY, width = W - M - x })
     self:text(s.done .. " " .. _("of") .. " " .. #s.items .. " " .. _("read") .. ", " .. Library.big(Library.weight(s)), x, px(232), 36, { color = self.SKY })
     local item = self:current()
     local started = s.done > 0 or (item.rec.read or 0) > 0
     self:button(self.over and _("Back to your page") or (started and _("Continue") or _("Start")) .. " " .. _("with") .. " " .. (item.label or "1"), x, px(270), W - M - x, px(104), "read", item, true, "i-book")
-    local room, back, later = W - M - x - px(32), Series.backwards(s.name), Library.isLater(s)
-    self:button(back and _("Right to left") or _("Left to right"), x, px(392), room * 0.42, px(84), "way", nil, false, back and "i-left" or "i-right")
-    self:button(_("Tags"), x + room * 0.42 + px(16), px(392), room * 0.23, px(84), "tags", nil, false, "i-tag")
-    self:button(later and _("Read now") or _("Not now"), x + room * 0.65 + px(32), px(392), room * 0.35, px(84), "later", not later, false, later and "i-book" or "i-undo")
+    local room, back = W - M - x - px(16), Series.backwards(s.name)
+    self:button(back and _("Right to left") or _("Left to right"), x, px(392), room * 0.6, px(84), "way", nil, false, back and "i-left" or "i-right")
+    self:button(_("Tags"), x + room * 0.6 + px(16), px(392), room * 0.4, px(84), "tags", nil, false, "i-tag")
 
     -- Three ways to show them, the one you're in filled.
     local view = self.view()
@@ -87,7 +87,7 @@ function Series:compose()
         self[view](self, s.items[i], i - self.first, i, s.items[i] == item)
         if view ~= "numbers" then missing[#missing + 1] = s.items[i] end
     end
-    self.app:fill(missing)
+    self.app:fill(missing, nil, Library.unsure(s))
 
     -- Which part of them this is, with a way to the parts before and after.
     local y = self.H - Page.NAV - px(50)
@@ -104,7 +104,7 @@ function Series:list(it, at, _i, now)
     if now then self:rect(M - px(16), y + px(2), W - 2 * M + px(32), h - px(6), self.MIST, 22) end
     self:cover(it.id, it.label or it.name, M, y + px(8), px(74), px(110))
     self:text(Series.called(it), M + px(100), y + px(58), 42, { width = W - 2 * M - px(330) })
-    self:text(state(it.rec), M + px(100), y + px(100), 30, { color = self.GREY })
+    self:text(state(it.rec) .. (it.rec.opens and ", " .. _("a new volume") or ""), M + px(100), y + px(100), 30, { color = self.GREY })
     if read > 0.97 then self:icon("i-check", W - M - px(36), y + px(62), 44, 0x66)
     elseif read > 0 then
         self:rect(W - M - px(200), y + px(58), px(180), px(12), self.PALE, 6)
@@ -173,9 +173,9 @@ function Series:tapped(what, arg)
         Store.put("s", "way:" .. self.series.name, way)
         Store.save()
         self:refresh(0, px(380), self.W, px(110))
-    elseif what == "later" then
-        Library.putOff(self.series, arg) -- "Not now" puts it back among the ones to read
-        self:refresh(0, px(380), self.W, px(110))
+    elseif what == "front" then
+        local _id, chosen, opener = Library.front(self.series)
+        self.app:showCover(opener, chosen)
     elseif what == "tags" then UIManager:show(require("tindle/tagcard"):new{ app = self.app, thing = self.series, title = self.series.name })
     else self.app:openBook(arg.file) end
 end

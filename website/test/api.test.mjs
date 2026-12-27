@@ -200,6 +200,14 @@ got = await (await hit("kindle/sync", "POST", { since: got.rev, device: { w: 126
 assert.ok(got.pictures.some((p) => p.id === wall.id), "a wallpaper reaches the Kindle");
 assert.equal((await fetch(base + "/api/pictures/" + wall.id)).status, 401, "and nobody else");
 assert.equal((await (await hit("pictures/" + wall.id, "DELETE", undefined, web)).json()).device.problem, "home: oops", "trouble on the Kindle is told");
+{ // one kept on the Kindle itself, under the name the Kindle gave it
+  const id = "00000000000000ff", at = `kindle/pictures/${id}?name=Paper%20Lanterns%2C%20page%205`, there = async () => (await (await hit("sync", "POST", { since: 1e12 }, web)).json()).pictures.filter((p) => p.id === id);
+  assert.equal((await hit(at, "PUT", jpg, kindle)).status, 200); assert.equal((await hit(at, "PUT", jpg, kindle)).status, 200, "twice is once");
+  assert.deepEqual((await there()).map((p) => p.name), ["Paper Lanterns, page 5"]);
+  assert.equal((await hit(at, "PUT", new TextEncoder().encode("<script>"), kindle)).status, 400); assert.equal((await hit("kindle/pictures/../x", "PUT", jpg, kindle)).status >= 400, true); assert.equal((await hit("kindle/pictures/short", "PUT", jpg, kindle)).status, 400);
+  assert.ok((await hit(at, "PUT", jpg, web)).status >= 400, "a browser has its own way"); assert.equal((await fetch(base + "/api/" + at, { method: "PUT", body: jpg })).status, 401);
+  assert.equal((await hit("kindle/pictures/" + id, "DELETE", undefined, kindle)).status, 200); assert.deepEqual(await there(), []);
+}
 assert.equal((await hit("kindle/books/" + book.id, "GET", undefined, web)).status, 404, "only the Kindle can fetch it");
 const back = new Uint8Array(await (await hit("kindle/books/" + book.id, "GET", undefined, kindle)).arrayBuffer());
 assert.deepEqual(Buffer.from(back), Buffer.from(big), "it arrives byte for byte");
@@ -213,7 +221,7 @@ assert.equal((await hit("kindle/sync", "POST", {}, kindle)).status, 401, "a canc
 const pairKindle = async () => ({ authorization: "Bearer " + (await (await hit("pair", "POST", { code: (await (await hit("code", "POST", {}, web)).json()).code })).json()).key });
 const second = await pairKindle(), site_ = async () => (await hit("sync", "POST", { since: 1e12 }, web)).json();
 assert.equal((await site_()).device, null, "a newly connected Kindle starts blank");
-const good = { w: 1272, h: 1696, battery: 0, charging: false, days: 12.6, hours: 38, free: 2.4e10, size: 2.7e10, memory: 7e7, ram: 5e8, ramfree: 2e8, temp: -3, light: 0, warmth: 10, night: true, up: 4000, model: "PaperWhite6", reader: "v2025.10", lean: 0, have: { books: 3, manga: 120, articles: 0 }, build: 8 };
+const good = { w: 1272, h: 1696, battery: 0, charging: false, days: 12.6, free: 2.4e10, size: 2.7e10, memory: 7e7, ram: 5e8, ramfree: 2e8, temp: -3, light: 0, warmth: 10, night: true, up: 4000, model: "PaperWhite6", reader: "v2025.10", lean: 0, have: { books: 3, manga: 120, articles: 0 }, build: 8 };
 await hit("kindle/sync", "POST", { since: 1e12, device: good }, second);
 assert.deepEqual((await site_()).device, good, "every field, zeros included");
 await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 101, charging: "yes", days: -1, temp: 1e6, light: 11, warmth: "3", night: 1, model: "m".repeat(99), lean: -1, have: { books: "3", manga: 4, other: 1 }, password: "x", reading: "../../x", free: null } }, second);
@@ -443,7 +451,7 @@ for (const [who, headers, status] of [["the Kindle", third, 403], ["a browser", 
 assert.equal((await hit("usage", "DELETE", undefined, third)).status, 403);
 for (const [path, method] of [["sync", "POST"], ["books", "POST"], ["article", "POST"], ["page", "POST"], ["calendar", "POST"], ["code", "POST"], ["logout", "POST"], ["kindle", "DELETE"], ["usage", "DELETE"], ["usage", "GET"],
   ["music", "GET"], ["music", "POST"], ["music", "DELETE"], ["music/app", "PUT"], ["music/start", "GET"], ["kindle/sync", "POST"], ["kindle/live/music", "GET"], ["kindle/live/music", "POST"], ["kindle/live/claude", "GET"],
-  ["kindle/app", "GET"], ["kindle/books/x", "GET"], ["kindle/books/x/got", "POST"], ["kindle/covers/x", "PUT"], ["kindle/pictures/x", "GET"], ["kindle/look/sea", "GET"], ["covers/x", "GET"], ["pictures", "POST"]])
+  ["kindle/app", "GET"], ["kindle/books/x", "GET"], ["kindle/books/x/got", "POST"], ["kindle/covers/x", "PUT"], ["kindle/pictures/x", "GET"], ["kindle/pictures/00000000000000ff", "PUT"], ["kindle/pictures/00000000000000ff", "DELETE"], ["kindle/look/sea", "GET"], ["covers/x", "GET"], ["pictures", "POST"]])
   assert.equal((await hit(path, method, method === "GET" ? undefined : {}, usage)).status, 403, "the usage key is refused at " + method + " " + path);
 assert.equal((await hit("usage", "PUT", numbers, { cookie: "tindle=" + mac.key })).status, 401, "and is no cookie");
 assert.equal((await hit("usage", "PUT", new TextEncoder().encode("{nope"), usage)).status, 400);

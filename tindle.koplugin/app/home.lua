@@ -1,4 +1,4 @@
--- Today: the month as a valley you walk through, what there is to do, and the book you're in.
+-- Today: the month as a valley you walk through, and what there is to do.
 local InputDialog = require("ui/widget/inputdialog")
 local UIManager = require("ui/uimanager")
 local Looks = require("tindle/looks")
@@ -8,10 +8,16 @@ local Store = require("tindle/store")
 local _ = require("gettext")
 local px = Page.px
 
-local Home = Page:extend{ place = "home" }
-local FIRST, ROW = px(420), px(74)
+local Home = Page:extend{ place = "home", start = "home", on_day = nil }
+local FIRST, ROW = px(376), px(74)
 
-function Home:setup() self:goToday() end
+function Home:setup()
+    self:goToday()
+    if self.on_day then -- a day tapped in the month
+        self.picked = self.on_day
+        self.year, self.month = Store.parse(self.picked)
+    end
+end
 function Home:goToday()
     self.today = Store.today()
     self.picked, self.first = self.today, 1
@@ -25,12 +31,12 @@ function Home.view(W, year, month, hour)
     local lead, days = os.date("*t", stamp(year, month, 1)).wday - 1, os.date("*t", stamp(year, month + 1, 0)).day
     local weeks, look = math.ceil((lead + days) / 7), Looks.get()
     if look.paper then hour = "day" end -- paper is paper, whatever the time
-    local pitch, dark = px(weeks > 5 and 106 or weeks < 5 and 146 or 124), hour == "night" or hour == "dusk"
+    local pitch, dark = px(weeks > 5 and 92 or weeks < 5 and 126 or 108), hour == "night" or hour == "dusk"
     local ty, tm, td = Store.parse(Store.today())
     local ahead = year * 12 + month - ty * 12 - tm
-    return { W = W, M = px(48), H = FIRST + weeks * pitch + px(4), year = year, month = month, weeks = weeks, first = FIRST, pitch = pitch, hour = hour, lead = lead, days = days, look = look.name,
+    return { W = W, M = px(48), H = FIRST + weeks * pitch + px(4), year = year, month = month, weeks = weeks, first = FIRST, pitch = pitch, tall = 0.8, hour = hour, lead = lead, days = days, look = look.name,
         upto = look.paper and (ahead < 0 and days or ahead > 0 and 0 or td - 1) or nil, now = ahead == 0, -- how many days are behind you
-        cold = month > 10 or month < 4, moon = dark and Scene.moon(os.time()) or nil, moon_x = math.floor(W * 0.7), moon_y = px(dark and 160 or 150), moon_r = px(dark and 52 or 42) }
+        cold = month > 10 or month < 4, moon = dark and Scene.moon(os.time()) or nil, moon_x = math.floor(W * 0.7), moon_y = px(dark and 152 or 142), moon_r = px(dark and 52 or 42) }
 end
 
 function Home:compose()
@@ -41,7 +47,7 @@ function Home:compose()
     self.look, self.hour = Looks.get(self.plot.look), self.plot.hour
     for d = 1, self.plot.days do self:day(string.format("%04d-%02d-%02d", self.year, self.month, d), d) end
     self:sky()
-    self:list(self.under, self:reading())
+    self:list(self.under, self.H - Page.NAV - px(6))
 end
 
 -- Where a day is: its left edge, how wide it is, and which hill it's on.
@@ -74,38 +80,15 @@ function Home:sky()
     local tone = ink.a
     self.SKY = ink
     self:text(os.date("%A ") .. tonumber(os.date("%d")), M, px(66), 36, { color = ink })
-    -- The book itself is at the bottom of this page, so up here is how long you've read.
-    local r = Store.reading[self.today]
-    local min = r and math.floor((r.seconds or 0) / 60 + 0.5) or 0
-    self:corner(min > 0 and min .. " " .. _("min today") or _("Your reading"), "pace", "i-clock")
-    self:text(os.date("%b %Y", stamp(self.year, self.month, 1)):upper(), M - px(4), px(196), 112, { face = "display", color = ink })
-    self:icon("i-left", W - M - px(118), px(168), 44, tone)
-    self:icon("i-right", W - M - px(20), px(168), 44, tone)
-    self:hit(W - M - px(180), px(112), px(110), px(120), "step", -1)
-    self:hit(W - M - px(70), px(112), px(70) + M, px(120), "step", 1)
-    for i = 1, 7 do self:text(os.date("%a", stamp(2023, 1, i)), M + (i - 1) * self.col + self.col * (self.look.paper and 0.5 or 0.24), px(self.look.paper and 356 or 258), 27, { align = "center", color = ink }) end
-end
-
--- The book you're in: one quiet line above the places.
-function Home:reading()
-    local W, M, book = self.W, self.M, self.app:currentBook()
-    local h = px(104)
-    local y = self.H - Page.NAV - h - px(18)
-    self:rect(M, y, W - 2 * M, h, self.MIST, 26)
-    self:icon("i-book", M + px(56), y + h / 2, 50)
-    local x, right = M + px(108), W - M - px(36)
-    if not book then
-        self:text(_("Choose something to read"), x, y + px(66), 40)
-        self:hit(M, y, W - 2 * M, h, "go", "shelves")
-        return y - px(6)
-    end
-    local pw = self:text(book.note, right, y + px(66), 38, { align = "right" })
-    local title = (book.title:match("^(.-):%s") or book.title) .. (book.label and ", " .. book.label or "")
-    self:text(title, x, y + px(52), 40, { face = "display", width = right - pw - px(30) - x })
-    self:rect(x, y + px(74), right - pw - px(30) - x, px(7), self.PALE, 3)
-    self:rect(x, y + px(74), (right - pw - px(30) - x) * (book.read or 0), px(7), self.INK, 3)
-    self:hit(M, y, W - 2 * M, h, "read", book.file)
-    return y - px(6)
+    self:corner()
+    local w = self:text(os.date("%b %Y", stamp(self.year, self.month, 1)):upper(), M - px(4), px(186), 104, { face = "display", color = ink })
+    self:icon("i-grid", M + w + px(50), px(152), 48, tone) -- the whole month, with what's on each day
+    self:hit(0, px(100), M + w + px(100), px(110), "month")
+    self:icon("i-left", W - M - px(118), px(152), 44, tone)
+    self:icon("i-right", W - M - px(20), px(152), 44, tone)
+    self:hit(W - M - px(180), px(100), px(110), px(110), "step", -1)
+    self:hit(W - M - px(70), px(100), px(70) + M, px(110), "step", 1)
+    for i = 1, 7 do self:text(os.date("%a", stamp(2023, 1, i)), M + (i - 1) * self.col + self.col * (self.look.paper and 0.5 or 0.24), px(self.look.paper and 316 or 234), 27, { align = "center", color = ink }) end
 end
 
 function Home:list(y, bottom)
@@ -148,7 +131,7 @@ function Home:list(y, bottom)
 end
 
 -- The hill the picked day is on and everything below it.
-function Home:refreshList() self:refresh(0, px(300), self.W, self.H - Page.NAV - px(300)) end
+function Home:refreshList() self:refresh(0, px(256), self.W, self.H - Page.NAV - px(256)) end
 function Home:refreshStatus() self:refresh(self.W / 3, 0, self.W * 2 / 3, px(110)) end
 
 function Home:tapped(what, arg)
@@ -164,8 +147,7 @@ function Home:tapped(what, arg)
         self.first = self.first + arg
         self:refreshList()
     elseif what == "add" then self:ask()
-    elseif what == "read" then self.app:openBook(arg)
-    elseif what == "pace" then self.app:go("pace") end
+    elseif what == "month" then self.app:go("month", { year = self.year, month = self.month }) end
 end
 
 function Home:held(what, arg)

@@ -1,6 +1,7 @@
 import { Book, date, due, featuresOf, iso, shift, understand } from "./rules.js";
 import { library } from "./library.js";
 import { learn } from "./learn.js";
+import { help } from "./help.js";
 import { mine } from "./mine.js";
 
 const $ = (q, from = document) => from.querySelector(q);
@@ -8,7 +9,7 @@ export const make = (tag, props = {}, ...kids) => { const n = Object.assign(docu
 const names = { month: { month: "long", year: "numeric" }, long: { weekday: "long", month: "long", day: "numeric" } };
 const say = (d, how) => d.toLocaleDateString("en", names[how]);
 const long = (day) => say(date(day), "long");
-const PAGES = ["kindle", "today", "library", "words", "notes"];
+const PAGES = ["kindle", "today", "library", "words", "notes", "help"];
 
 // Everything the pages share.
 export const state = { book: new Book(), about: { books: [], pictures: [] }, today: iso(new Date()), api, put, putAll, sync, draw, settings };
@@ -70,6 +71,7 @@ function draw() {
   if (page === "library") library.draw();
   if (page === "words") learn.draw();
   if (page === "kindle") mine.draw();
+  if (page === "help") help.draw();
   if (page === "notes") { drawHighlights(); drawWords(); }
   drawSettings();
   if (held && !document.activeElement?.dataset?.f) document.querySelector(`[data-f="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });

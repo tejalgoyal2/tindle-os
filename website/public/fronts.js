@@ -1,5 +1,6 @@
 // Which cover stands for a manga: one of its chapters', or a picture of your own.
 import { make } from "./app.js";
+import { opener } from "./library.js";
 
 const $ = (q, from = document) => from.querySelector(q);
 const same = (s) => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -11,10 +12,12 @@ const chosen = () => { const f = manga().fronts; return f && Object.hasOwn(f, na
 function covers() {
   const shared = new Set(state.about.covers ?? []), out = [], seen = new Set();
   const add = (label, number, src, id) => { const k = label ?? src; if (!seen.has(k)) { seen.add(k); out.push({ label: label ? `Chapter ${label}` : "Cover", number: number ?? 1e9, src, id }); } };
-  for (const [id, b] of state.book.b) if (!b.gone && b.shelf === "manga" && (b.series ?? b.title) === name && shared.has(id)) add(b.label, b.number, "covers/" + id, id);
+  const all = [];
+  for (const [id, b] of state.book.b) if (!b.gone && b.shelf === "manga" && (b.series ?? b.title) === name) { all.push({ ...b, id }); if (shared.has(id)) add(b.label, b.number, "covers/" + id, id); }
   for (const b of state.about.books) if (b.cover && b.shelf === "manga" && same(b.series ?? b.name) === same(name)) add(b.label, b.number, `books/${b.id}/cover`);
   out.sort((a, b) => a.number - b.number);
-  return out.slice(0, 40);
+  const volume = opener(all.sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9)));
+  return { list: out.slice(0, 40), volume: volume && shared.has(volume.id) ? "covers/" + volume.id : out[0]?.src };
 }
 
 function save(id) {
@@ -51,17 +54,16 @@ function draw(series) {
   name = series;
   $("#fronts").hidden = !series;
   if (!series) return;
-  const list = covers(), now = chosen();
+  const { list, volume } = covers(), now = chosen();
   if (now && !list.some((c) => c.id === now)) list.unshift({ label: "Chosen", src: "covers/" + now, id: now });
   const tile = (label, src, on, pick) => {
     const b = make("button", { type: "button", onclick: pick }, src ? make("img", { src: "/api/" + src, alt: "", loading: "lazy" }) : make("i"), make("small", { textContent: label }));
     b.setAttribute("aria-pressed", on); b.dataset.f = "front." + label;
     return b;
   };
-  const first = list.find((c) => c.label !== "Chosen");
-  $("#fronts [role=group]").replaceChildren(tile("First chapter", first?.src, !now, () => save(null)),
+  $("#fronts [role=group]").replaceChildren(tile("Volume I'm in", volume, !now, () => save(null)),
     // A chapter still on its way has no name on the Kindle yet, so its cover is stored as a picture.
-    ...list.filter((c) => c !== first || c.id === now).map((c) => tile(c.label, c.src, c.id === now, () => (c.id ? save(c.id) : take(fetched(c.src))))));
+    ...list.map((c) => tile(c.label, c.src, c.id === now, () => (c.id ? save(c.id) : take(fetched(c.src))))));
 }
 
 export const fronts = {
