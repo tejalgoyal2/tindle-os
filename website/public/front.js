@@ -75,17 +75,17 @@ function road(waiting) {
 }
 
 function drawWay() {
-  const { kindle, device: d, build, version } = state.about, v = d ?? {}, on = travelling(), late = off(), auto = state.book.s.get("sync")?.auto, news = [];
+  const { kindle, device: d, build, version } = state.about, v = d ?? {}, on = travelling(), late = off(), auto = state.book.s.get("sync")?.auto, update = v.build && v.build < build, news = [];
   const tell = (text, ...more) => news.push(make("p", { className: "notice" }, text, ...more));
   if (v.problem) tell(`Something went wrong on the Kindle: ${v.problem}`);
-  if (v.build && v.build < build) tell(`Version ${version} is ready. The Kindle fetches it with its next sync.`);
+  if (update) tell(`Version ${version} of Tindle OS.`);
   if (Math.abs(late) >= 20) tell(`The Kindle's clock is ${Math.abs(late) === 60 ? "an hour" : many(Math.abs(late), "minute")} ${late < 0 ? "behind" : "ahead"}. The next sync puts it right.`);
-  $("#way h2").textContent = !kindle ? "No Kindle connected yet" : on.length ? "On the way" : "Your Kindle has everything";
+  $("#way h2").textContent = !kindle ? "No Kindle connected yet" : on.length || update ? "On the way" : "Your Kindle has everything";
   const how = auto === 0 ? "Tap Sync on the Kindle to fetch it." : "Goes along with the next sync. In a hurry? Tap Sync on the Kindle.";
   $("#way > div").replaceChildren(...news, ...(!kindle ? [make("p", { textContent: "Connect one, and whatever you put in the box finds its way there." }), make("a", { href: "#kindle/links", className: "button", textContent: "Connect a Kindle" })] :
     on.length ? [make("ul", {}, on.slice(0, 8).map((t) => make("li", {}, make("span", { className: "what" }, t.text, t.says ? make("small", { textContent: t.says }) : null), t.buttons)), on.length > 8 ? make("li", { className: "quiet", textContent: `and ${on.length - 8} more` }) : null), make("p", { className: "quiet", textContent: how })] :
-      [make("p", { className: "quiet", textContent: kindle.seen ? `It last looked ${ago(kindle.seen)}.` : "Tap Sync on the Kindle to begin." })]), make("p", { className: "problem", role: "alert" }));
-  road(on.length);
+      [make("p", { className: "quiet", textContent: update ? how : kindle.seen ? `It last looked ${ago(kindle.seen)}.` : "Tap Sync on the Kindle to begin." })]), make("p", { className: "problem", role: "alert" }));
+  road(on.length + (update ? 1 : 0));
 }
 
 // A look at the day, the book and the battery ---------------------------------------------------
