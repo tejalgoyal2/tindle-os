@@ -40,7 +40,7 @@ function pages.calendar(self)
         { icon = "i-calendar", text = _("Look"), pick = Looks.list(), now = Looks.now(), set = function(v) Prefs.share("calendar", "look", v) end },
         { icon = "i-globe", text = _("More looks"), note = _("Pick one on your website, then Sync.") },
     }
-    if Looks.get().grows and not Looks.get().paper then rows[#rows + 1] = { icon = "i-habits", text = _("Grow trees"), note = _("One for everything you finish."), on = trees, go = function(p) Prefs.share("calendar", "trees", not trees); p:refresh() end } end
+    if Looks.get().name == "valley" then rows[#rows + 1] = { icon = "i-habits", text = _("Grow trees"), note = _("One for everything you finish."), on = trees, go = function(p) Prefs.share("calendar", "trees", not trees); p:refresh() end } end
     rows[#rows + 1] = { icon = "i-home", text = _("Show me"), go = function() self.app:go("home") end }
     return rows
 end

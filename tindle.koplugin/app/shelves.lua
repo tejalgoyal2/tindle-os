@@ -282,7 +282,7 @@ function Shelves:compose()
     if self.manga_at ~= (Store.settings.manga or {}).at then self:setup() end -- chosen anew on the website
     local top = TOP + (self.group and px(44) or 0)
     local W, M = self.W, self.M
-    local land = self:header(self.group and self.group.name or _("Library"), "shelves", 71, top, self.group and _("Library") or nil, { low = 96, pitch = 44, tall = 0.42, melt = 44 })
+    local land = self:header(self.group and self.group.name or _("Library"), "shelves", 71, top, self.group and _("Library") or nil, { low = 96, pitch = 44, tall = 0.42 })
     if not self.group then self:plant(land, "cabin", 0.62, 56) end
     -- How much room it all takes, beside the name; a tap shows what takes the most.
     if not self.group and #self.lib.all > 0 then

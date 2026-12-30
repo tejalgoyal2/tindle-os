@@ -52,8 +52,8 @@ end
 -- Drawing them ------------------------------------------------------------------------------
 
 -- This month over the whole screen. `sky` is how far down the weeks begin. The desk clock stands in
--- the same place.
-function Sleep.valley(p, name, sky, hour)
+-- the same place, with `more` to say about it.
+function Sleep.valley(p, name, sky, hour, more)
     local now = os.date("*t")
     local lead = os.date("*t", os.time{ year = now.year, month = now.month, day = 1, hour = 12 }).wday - 1
     local days = os.date("*t", os.time{ year = now.year, month = now.month + 1, day = 0, hour = 12 }).day
@@ -61,9 +61,10 @@ function Sleep.valley(p, name, sky, hour)
     hour = hour or Scene.hour(now.hour)
     local dark = hour == "night" or hour == "dusk"
     local Looks = require("tindle/looks")
-    local look = Looks.get().paper and "valley" or Looks.now() -- a flat page is no place to sleep
-    local land = { W = p.W, M = 0, H = p.H, look = look, lead = lead, days = days, year = now.year, month = now.month, weeks = weeks, first = sky, pitch = math.floor((p.H - sky - px(40)) / weeks), hour = hour, day = now.day, tall = 1.5, melt = 1,
-        cold = now.month > 10 or now.month < 4, moon = dark and Scene.moon(os.time()) or nil, moon_x = math.floor(p.W * 0.76), moon_y = px(name == "desk" and 680 or 330), moon_r = px(name == "desk" and 58 or 96), size = 1.9 }
+    local look = "valley" -- the other looks are a page to write on; this is a place to be
+    local land = { W = p.W, M = 0, H = p.H, look = look, lead = lead, days = days, year = now.year, month = now.month, weeks = weeks, first = sky, pitch = math.floor((p.H - sky - px(40)) / weeks), hour = hour, day = now.day, tall = 1.5,
+        cold = now.month > 10 or now.month < 4, moon = dark and Scene.moon(os.time()) or nil, moon_x = math.floor(p.W * 0.76), moon_y = px(330), moon_r = px(96), size = 1.9 }
+    for k, v in pairs(more or {}) do land[k] = v end
     land.crests = Scene.paint(p.bb, land, name)
     local col = p.W / 7
     for d = 1, days do
@@ -101,7 +102,7 @@ function draw.line(p, id)
     local big = #text < 90 and 104 or #text < 180 and 84 or #text < 300 and 68 or 58
     local w, M = p.W - 2 * px(96), px(96)
     -- Written in the sky, with the land far below.
-    local land = Page.land(p, p.H, "line", 173, { weeks = 3, low = 420, pitch = 150, tall = 1.3, melt = 1, moon = { 0.8, 210, 60 } })
+    local land = Page.land(p, p.H, "line", 173, { weeks = 3, low = 420, pitch = 150, tall = 1.3, moon = { 0.8, 210, 60 } })
     local ink = Scene.ink(land.hour, land.look)
     local tall = p:para(text, M, 0, w, big, { face = "read", line = 0.28, measure = true })
     local top = math.max(px(120), math.floor((p.H - px(560) - tall) * 0.6))

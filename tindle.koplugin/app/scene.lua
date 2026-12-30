@@ -1,7 +1,7 @@
 --[[
-The land. A month is a set of hills, one per week, going from far and pale to near and dark. The
-sky follows the real hour, the moon is the real moon, and the trees follow the seasons. What the
-hills are, and what stands on today, is up to the look (looks.lua).
+The land. A month is a set of lines, one per week, and what they are, a hill, a shelf or a street, is up to
+the look (looks.lua). All of it is flat ink on white paper: that's what this screen does best. The moon is the real
+moon, and the trees follow the seasons.
 
 It's worked out once per state and kept on disk, because this is a slow machine.
 ]]
@@ -66,16 +66,12 @@ function Scene.peaks(W, base, tall, roll, n)
     return c
 end
 
--- What hour it is, in light: sky at the top, sky at the horizon, nearest hill, ink for the sky.
-local HOURS = {
-    night = { 0x38, 0xC6, 0x56, 255 }, dawn = { 0x9C, 0xF4, 0x66, 0x22 },
-    day = { 0xC6, 0xF8, 0x62, 0x22 }, dusk = { 0x5C, 0xE6, 0x58, 255 },
-}
+-- What hour it is: whether there's a sun in the sky or a moon.
 Scene.HOURS = { "dawn", "day", "dusk", "night" }
 function Scene.hour(h)
     if h < 5 or h >= 20 then return "night" elseif h < 8 then return "dawn" elseif h < 17 then return "day" else return "dusk" end
 end
-function Scene.ink(hour, look) look = Looks().get(look); return Blitbuffer.Color8(look.ink or look.paper and 0x22 or HOURS[hour][4]) end
+function Scene.ink(_hour, look) return Blitbuffer.Color8(Looks().get(look).ink or 0x22) end
 
 -- The dark seas on the moon: where, how wide, how dark.
 local SEAS = { { -0.35, -0.38, 0.42, 34 }, { 0.12, -0.42, 0.3, 30 }, { 0.42, -0.12, 0.3, 30 }, { -0.55, 0.05, 0.4, 26 }, { -0.1, 0.42, 0.34, 18 }, { 0.62, 0.22, 0.2, 20 } }
@@ -86,104 +82,6 @@ function Scene.moon(t) return ((t - 947182440) / 86400 / 29.530588853) % 1 end
 -- The lines of the land, as the look that was chosen draws them.
 function Scene.shape(o)
     return Looks().get(o.look).shape(o, dice(o.year * 12 + o.month), o.k or o.W / 1264)
-end
-
--- One row of the picture at a time, so it needs next to no memory while it works.
-function Scene.land(bb, o)
-    local W, H, g = o.W, o.H, lean()
-    local light, k = HOURS[o.hour], W / 1264
-    local dark, haze, horizon = o.hour == "night" or o.hour == "dusk", light[2], o.first
-    local look, far, weeks = Looks().get(o.look), Scene.shape(o)
-    -- The hills, far to near: each is dark along its crest and sinks into mist.
-    local hills = { { far[1], haze - 52, haze - 6, 1 / (120 * k), horizon + 120 * k, o.cold and look.grows and 46 * k }, { far[2], haze - 78, haze, 1 / (90 * k), horizon + 130 * k } }
-    for i = 1, o.weeks do
-        local near = o.weeks > 1 and (i - 1) / (o.weeks - 1) or 1
-        hills[#hills + 1] = { weeks[i], (haze - 92) + (light[3] - (haze - 92)) * near ^ 0.8, i == o.weeks and 255 or min(255, haze + 6 + (255 - haze) * near ^ 0.6),
-            1 / ((44 + 4 * near) * k), i == o.weeks and H or horizon + i * o.pitch + 40 * k }
-        if look.hill then look.hill(hills[#hills], near, o, k, light) end
-    end
-    for _, h in ipairs(hills) do
-        local top = H
-        for x = 0, W - 1 do top = min(top, h[1][x]) end
-        h.top = floor(top) - 1
-        -- How dark it still is so many quarter pixels below the crest.
-        local fade = ffi.new("float[?]", 4 * floor(h[5] - top + 4))
-        for i = 0, 4 * floor(h[5] - top + 4) - 1 do
-            local d = i / 4
-            local e = d * h[4]
-            local v = h[3] + (h[2] - h[3]) * (0.55 * exp(-e) + 0.45 * exp(-e * e * 0.28))
-            if h[6] and d < h[6] then v = v + (h[3] - v) * 0.6 * (1 - d / h[6]) end
-            if h.foam and d < h.foam then v = 250 end
-            if h.rim and d < h.rim then v = 0x99 end
-            fade[i] = v
-        end
-        h.fade = fade
-    end
-    local stars = {}
-    if o.hour == "night" then
-        local roll = dice(o.year * 372 + o.month * 31)
-        for _ = 1, floor(120 * horizon / (420 * k)) do
-            local x, y, b = floor(roll() * (W - 3)) + 1, floor(roll() ^ 1.6 * horizon * 0.72) + 1, roll()
-            local function star(sx, sy, much) stars[sy] = stars[sy] or {}; table.insert(stars[sy], { sx, much }) end
-            star(x, y, 90 + b * 150)
-            if b > 0.55 then for _i, d in ipairs{ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } } do star(x + d[1], y + d[2], (90 + b * 150) * (b > 0.9 and 0.8 or 0.35)) end end
-        end
-    end
-    local mx, my, mr, lit = o.moon_x, o.moon_y, o.moon_r, dark and o.moon
-    local melt = floor((o.melt or 56) * k)
-    local p = ffi.new("float[?]", W)
-    for y = 0, H - 1 do
-        local sky = light[1] + (light[2] - light[1]) * min(1, y / horizon) ^ 1.25
-        for x = 0, W - 1 do p[x] = sky end
-        if mx and math.abs(y - my) < mr * 7 then -- light around the sun or moon
-            for x = max(0, floor(mx - mr * 7)), min(W - 1, floor(mx + mr * 7)) do
-                local d = sqrt((x - mx) ^ 2 + (y - my) ^ 2) / mr
-                if d < 7 then p[x] = min(255, p[x] + (255 - p[x]) * 0.5 * (1 - d / 7) ^ 2.4) end
-            end
-        end
-        for _, st in ipairs(stars[y] or {}) do p[st[1]] = min(255, p[st[1]] + st[2]) end
-        if mx and math.abs(y - my) <= mr + 1 then
-            for x = max(0, floor(mx - mr - 1)), min(W - 1, floor(mx + mr + 1)) do
-                local dx, dy = (x - mx) / mr, (y - my) / mr
-                local a = max(0, min(1, (1 - sqrt(dx * dx + dy * dy)) * mr + 0.5))
-                if a > 0 then
-                    local tone = 255
-                    if lit then
-                        local edge = sqrt(max(0, 1 - dy * dy)) * math.cos(2 * pi * lit)
-                        tone = 255 - (1 - max(0, min(1, (lit < 0.5 and dx - edge or -dx - edge) * mr * 0.5 + 0.5))) * (229 - light[1])
-                        for i = 1, #SEAS do
-                            local m = SEAS[i]
-                            local d = ((dx - m[1]) ^ 2 + (dy - m[2]) ^ 2) / m[3] ^ 2
-                            if d < 1 then tone = tone - m[4] * (1 - d) end
-                        end
-                    end
-                    p[x] = p[x] * (1 - a) + tone * a
-                end
-            end
-        end
-        for i = 1, #hills do
-            local h = hills[i]
-            if y >= h.top and y <= h[5] then
-                local c, fade = h[1], h.fade
-                for x = 0, W - 1 do
-                    local d = y - c[x] + 1
-                    if d >= 1 then p[x] = fade[floor(d * 4)] elseif d > 0 then p[x] = p[x] * (1 - d) + fade[0] * d end
-                end
-            end
-        end
-        if y >= H - melt then -- the last of it melts into the paper the rest of the page is on
-            local t = (y - (H - melt)) / melt
-            t = t * t * (3 - 2 * t)
-            for x = 0, W - 1 do p[x] = p[x] + (262 - p[x]) * t end
-        end
-        local q, gr = row(bb, y), g + (y % 64) * 64
-        for x = 0, W - 1 do
-            local n = floor((p[x] + gr[x % 64]) / 17)
-            q[x] = (n < 0 and 0 or n > 15 and 15 or n) * 17
-        end
-    end
-    if look.after then look.after(bb, o, far, weeks, k) end
-    return weeks
 end
 
 -- Each hour of a place is worked out once and then kept ready, until the month or the moon moves on.
@@ -211,13 +109,9 @@ function Scene.painted(bb, o, keep)
         local _far, weeks = Scene.shape(o)
         return weeks
     end
-    local look, weeks = Looks().get(o.look), nil
-    if look.paper then
-        local _far
-        _far, weeks = Scene.shape(o)
-        look.paint(bb, o, weeks)
-        if bb:getHeight() > o.H then bb:paintRect(0, floor(o.H), o.W, bb:getHeight() - floor(o.H), Blitbuffer.COLOR_WHITE) end -- nothing runs on below it
-    else weeks = Scene.land(bb, o) end
+    local far, weeks = Scene.shape(o)
+    Looks().get(o.look).paint(bb, o, weeks, far)
+    if bb:getHeight() > o.H then bb:paintRect(0, floor(o.H), o.W, bb:getHeight() - floor(o.H), Blitbuffer.COLOR_WHITE) end -- nothing runs on below it
     for old in lfs.dir(dir) do if old:sub(1, #prefix) == prefix then os.remove(dir .. old) end end
     local f = io.open(dir .. name .. ".tmp", "wb")
     if f then
@@ -236,21 +130,6 @@ function Scene.ready(o, keep)
     bb:fill(Blitbuffer.COLOR_WHITE)
     Scene.paint(bb, o, keep)
     bb:free()
-end
-
--- Lamplight: everything around x, y gets lighter, most in the middle.
-function Scene.glow(bb, x, y, r, much)
-    local g = lean()
-    for sy = max(0, floor(y - r)), min(bb:getHeight() - 1, floor(y + r)) do
-        local q, gr = row(bb, sy), g + (sy % 64) * 64
-        for sx = max(0, floor(x - r)), min(bb:getWidth() - 1, floor(x + r)) do
-            local d = sqrt((sx - x) ^ 2 + (sy - y) ^ 2) / r
-            if d < 1 then
-                local n = floor((q[sx] + (255 - q[sx]) * much * (1 - d) ^ 1.6 + gr[sx % 64]) / 17)
-                q[sx] = min(15, n) * 17
-            end
-        end
-    end
 end
 
 -- Drawings ---------------------------------------------------------------------------------
@@ -437,6 +316,20 @@ function Scene.luna(bb, mx, my, r, lit, bright, shade)
     end
 end
 
+-- A moon in two tones: its dark side in ink, `lit` of the way through its month, and a ring around it.
+function Scene.phase(bb, mx, my, r, lit, tone, line)
+    for y = max(0, floor(my - r)), min(bb:getHeight() - 1, floor(my + r)) do
+        local q, dy = row(bb, y), (y - my) / r
+        local half = sqrt(max(0, 1 - dy * dy))
+        local edge = half * math.cos(2 * pi * lit)
+        for x = max(0, floor(mx - half * r)), min(bb:getWidth() - 1, floor(mx + half * r)) do
+            local dx = (x - mx) / r
+            q[x] = (lit < 0.5 and dx - edge or -dx - edge) > 0 and 255 or tone
+        end
+    end
+    Scene.round(bb, mx - r, my - r, 2 * r, 2 * r, r, tone, line)
+end
+
 -- Which trees grow in which month (northern half of the world).
 local GROW = { "pine-snow", "pine-snow", "blossom", "blossom", "round", "round", "round", "round", "round", "bare", "bare", "pine-snow" }
 function Scene.tree(kind, month)
@@ -469,17 +362,10 @@ function Scene.day(bb, o, day, x, w, week, only)
     end
     local middle, last = x + w * (day == today and 0.92 or 0.64), nil
     local lamp = day == today and (o.hour == "night" or o.hour == "dusk")
-    if lamp and look.grows then Scene.glow(bb, x + w * 0.58 + px(18) * size, top(x + w * 0.58) - px(30) * size, px(92) * size, 0.85) end
     for i, t in ipairs(grown) do
         local at = middle + (i % 2 == 0 and 1 or -1) * floor(i / 2) * px(27) * size
         last = { t[1], at, top(at) + px(5), px((t[2] - (i - 1) * 3) * size), tone, 250, i % 2 == 0 }
         Scene.stand(bb, unpack(last))
-    end
-    if day < today and not only then
-        for i = 0, 5 do
-            local at = x + (i + 0.5) * w / 6
-            Scene.round(bb, at, top(at) + px(9) + i % 2 * px(5), px(5), px(5), px(3), 0xEE - 0x44 * near)
-        end
     end
     if day == today then
         local at = x + w * 0.58

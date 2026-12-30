@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.3
+
+Looks
+- Six new ones, drawn in ink instead of shaded: Tear-off, Week, Shelf, Playbook, Crossword and a new Rooftops. The valley is redrawn in ink too. Sea, Clouds, Moons, Metro, Pulse, Quilt, Shapes, Garden and Terraces are gone. If you had one of those, the valley takes its place.
+- A look can now lay out the top of Today its own way.
+- The time sits closer to the corner, with AM and PM in capitals.
+
+Leaving
+- Going back to the Kindle's own screen always turns on airplane mode first, so Amazon can't send an update. It also happens when KOReader stops by accident while Wi-Fi is on.
+- Tindle leaves the way KOReader's own menu does.
+
+Storage
+- The website is a mailbox. Books were already deleted there once the Kindle had them; now wallpapers leave only a small preview, uploaded covers go after a week, and what isn't fetched goes after 30 days.
+- Older versions of Tindle, and drawings and looks that are no longer used, are removed from the Kindle once the new version has run well for ten minutes.
+
+Fixed
+- KOReader's store of drawn pages stopped cleaning itself up and kept growing.
+- The first cover of every series was sent to the website twice.
+- A version that didn't start on this Kindle is not fetched again.
+
 ## 2.2
 
 Fixed

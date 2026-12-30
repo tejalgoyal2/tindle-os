@@ -8,7 +8,7 @@ const say = (d, how) => d.toLocaleDateString("en", how), long = (day) => say(dat
 const WEEK = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ALL = "1234567";
 let picked = state.today, month = picked.slice(0, 7), editing = null;
 
-const evening = (time) => { const h24 = book.s.get("clock")?.h24 !== false, [h, m] = time.split(":"); return h24 ? time : `${h % 12 || 12}:${m} ${h < 12 ? "am" : "pm"}`; };
+const evening = (time) => { const h24 = book.s.get("clock")?.h24 !== false, [h, m] = time.split(":"); return h24 ? time : `${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`; };
 // What a sentence was heard as.
 export const heard = (h) => (!h.text ? "" : `${h.text}, ${h.kind === "habit" ? (h.on && h.on !== ALL ? "every " + [...h.on].map((n) => WEEK[n]).join(", ") : "every day") : h.day === state.today ? "today" : h.day === shift(state.today, 1) ? "tomorrow" : long(h.day)}${h.time ? " at " + evening(h.time) : ""}`);
 export function add(h) {

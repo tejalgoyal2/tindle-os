@@ -199,6 +199,18 @@ const wall = (await (await hit("pictures?name=Harbour", "POST", jpg, web)).json(
 got = await (await hit("kindle/sync", "POST", { since: got.rev, device: { w: 1264, h: 1680, free: 9e9, build: 7, problem: "home: oops" } }, kindle)).json();
 assert.ok(got.pictures.some((p) => p.id === wall.id), "a wallpaper reaches the Kindle");
 assert.equal((await fetch(base + "/api/pictures/" + wall.id)).status, 401, "and nobody else");
+{ // once it's there, only a small copy stays here
+  const real = wall.size, before = Buffer.from(await (await hit("kindle/pictures/" + wall.id, "GET", undefined, kindle)).arrayBuffer());
+  assert.equal(before.length, real, "the Kindle gets the real one");
+  const little = new Uint8Array([...jpg, 1, 2, 3]), now = async () => (await (await hit("sync", "POST", { since: 1e12 }, web)).json()).pictures.find((p) => p.id === wall.id);
+  assert.equal((await hit(`kindle/pictures/${wall.id}?small=${real}&name=`, "PUT", little, kindle)).status, 200);
+  assert.deepEqual([(await now()).size, (await now()).kept, (await now()).name], [real, 1, "Harbour"], "its name and its real size stay, or an older Kindle would fetch it again");
+  assert.deepEqual(Buffer.from(await (await hit("pictures/" + wall.id, "GET", undefined, web)).arrayBuffer()), Buffer.from(little), "the website shows the small one");
+  assert.equal((await hit("kindle/pictures/" + wall.id, "GET", undefined, kindle)).status, 404, "and the Kindle never mistakes that for the real one");
+  const told = await (await hit("kindle/sync", "POST", { since: got.rev, device: { w: 1264, h: 1680, free: 9e9, build: 7, problem: "home: oops" } }, kindle)).json();
+  assert.deepEqual(told.pictures.find((p) => p.id === wall.id), { id: wall.id, size: real, kept: 1 });
+  assert.equal((await hit(`kindle/pictures/${wall.id}?small=5`, "PUT", new Uint8Array(4e5).fill(9), kindle)).status, 400, "small means small");
+}
 assert.equal((await (await hit("pictures/" + wall.id, "DELETE", undefined, web)).json()).device.problem, "home: oops", "trouble on the Kindle is told");
 { // one kept on the Kindle itself, under the name the Kindle gave it
   const id = "00000000000000ff", at = `kindle/pictures/${id}?name=Paper%20Lanterns%2C%20page%205`, there = async () => (await (await hit("sync", "POST", { since: 1e12 }, web)).json()).pictures.filter((p) => p.id === id);

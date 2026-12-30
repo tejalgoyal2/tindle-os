@@ -1,7 +1,7 @@
 // The homepage: a day with Tindle OS. Which part you're reading decides the hour, the world behind
 // the page, and what the Kindle shows, until you take over by tapping it.
 import { iso, shift, understand } from "./rules.js";
-import { colours, hourOf, isNight, isPaper, paint, weather } from "./valley.js";
+import { colours, hourOf, isPaper, paint, weather } from "./valley.js";
 import { demo } from "./kindle/demo.js";
 import { clock, toLua } from "./kindle/lua.js";
 import { kindle, looks } from "./kindle/screen.js";
@@ -15,16 +15,16 @@ function world() {
   const key = [look, hour, m, W, H].join();
   if (key === seen) return;
   seen = key;
-  const o = { W, H, look, k: small ? 0.6 : 0.95, year: now.getFullYear(), month: m, season: m, weeks: 3, first: H * (small ? 0.8 : 0.74), pitch: H * (small ? 0.07 : 0.095), hour, tall: 1.25, cold: m > 10 || m < 4, colours: colours(hour, m, "#fcfdfe", look), sun: { x: W * (small ? 0.14 : 0.47), y: H * (small ? 0.12 : 0.2), r: small ? 22 : 38 } };
+  const o = { W, H, look, k: small ? 0.6 : 0.95, year: now.getFullYear(), month: m, season: m, weeks: 3, first: H * (small ? 0.8 : 0.74), pitch: H * (small ? 0.07 : 0.095), hour, tall: 1.25, cold: m > 10 || m < 4, colours: colours(hour, m, "#fcfdfe"), sun: { x: W * (small ? 0.14 : 0.47), y: H * (small ? 0.12 : 0.2), r: small ? 22 : 38 } };
   if (!isPaper(look)) o.colours.paper = o.colours.near;
   $("#world").classList.toggle("first", !land);
   const [a, b] = all("#world canvas:not(#air)"), next = a.classList.contains("on") ? b : a, old = next === a ? b : a;
   paint(next, o); next.classList.add("on"); old.classList.remove("on");
   land = o; document.body.classList.toggle("flat", isPaper(look));
   const css = document.documentElement.style, rgb = (v) => `rgb(${v.map(Math.round).join(" ")})`;
-  css.setProperty("--sky", isNight(look) ? "#ffffff" : isPaper(look) ? "#1c2632" : o.colours.ink); css.setProperty("--back", rgb(o.colours.low));
+  css.setProperty("--sky", isPaper(look) ? "#1c2632" : o.colours.ink); css.setProperty("--back", rgb(o.colours.low));
   css.setProperty("--near", rgb(o.colours.tree)); css.setProperty("--far", rgb(o.colours.far));
-  $("meta[name=theme-color]").content = rgb(isNight(look) ? o.colours.near : isPaper(look) ? [252, 253, 254] : o.colours.top);
+  $("meta[name=theme-color]").content = rgb(isPaper(look) ? [252, 253, 254] : o.colours.top);
 }
 const setHour = (h) => { const n = new Date(); clock.offset = h == null ? 0 : new Date(n.getFullYear(), n.getMonth(), n.getDate(), h, 10).getTime() - n.getTime(); };
 

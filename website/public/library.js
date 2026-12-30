@@ -181,7 +181,7 @@ function drawRoom() {
   const bar = used && make("div", { className: "room-bar", ariaHidden: "true" }, parts.map(([k]) => piece(k, sum[k])), piece("rest", used - sum.manga - sum.books - sum.articles));
   $("#room").replaceChildren(...[(parts.length || used) && make("h2", { textContent: used ? `${size(d.free)} free on the Kindle` : "On the Kindle" }), bar,
     parts.length && make("p", { className: "quiet" }, parts.map(([k, name]) => make("span", { className: "key " + k, textContent: `${name} ${size(sum[k])}` }))),
-    room?.used > 0 && make("p", { className: "quiet", textContent: `${size(room.used)} waits here for your Kindle. There's room for ${size(room.most)}.` })].filter(Boolean));
+    room?.used > 0 && make("p", { className: "quiet", textContent: `${size(room.used)} waits here for your Kindle, for 30 days at most. Once it's there, it's deleted here.` })].filter(Boolean));
 }
 const EMPTY = { manga: "Drop a folder of CBZ files, or single chapters. File names like “Paper Harbour - Chapter 12” sort themselves.", articles: "Paste a link on the Home page, and it arrives as a clean little book.", books: "Drop a book anywhere on this page. EPUB, PDF, MOBI and most others work." };
 function draw() {

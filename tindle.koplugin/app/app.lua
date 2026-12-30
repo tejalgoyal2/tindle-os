@@ -43,7 +43,9 @@ function App:init()
     Safe.call("KOReader's extras", require("tindle/lean").start)
     live.app = self
     on.leaving = nil -- still here, so whoever was leaving has changed their mind
-    on.goodbye = function() if live.app then live.app:goodbye() end end
+    on.goodbye = function(again) if live.app then live.app:goodbye(again) end end
+    require("tindle/tidy").later()
+    Safe.call("wifi", Link.lookout) -- it may have been on when KOReader started
     if not Store.file:isTrue("one_line") then Safe.call("the line on a page", Prefs.oneLine); Store.keep("one_line", true) end
     if not Store.file:isTrue("one_corner") then Safe.call("the time on a page", Prefs.oneCorner); Store.keep("one_corner", true) end
     Power.ui = self.ui
@@ -156,24 +158,40 @@ end
 
 -- Leaving KOReader, whichever way. What's written down is safe, the timers stop, and no page of ours
 -- stays up, or KOReader would wait behind it for ever.
-function App:goodbye()
+function App:goodbye(again)
     Safe.call("leaving", function()
         self:sitting()
         Power.let()
         self:stop()
     end)
+    -- The Kindle's own system looks for updates as soon as it's back, and one of those would take KOReader
+    -- off again. So it always finds airplane mode on.
+    if not again then Safe.call("airplane mode", Link.away) end
 end
 -- Out of Tindle: to the Kindle's own screen, or straight back in (`again`).
 function App:quit(again)
     on.leaving = true
+    local bye
     Safe.call("leaving", function()
-        UIManager:show(require("tindle/farewell"):new{ app = self, again = again })
+        bye = require("tindle/farewell"):new{ app = self, again = again }
+        UIManager:show(bye)
         UIManager:forceRePaint()
     end)
+    -- The very thing KOReader's own menu does. Every part of it hears this and puts its things away, and Guard
+    -- has ours do the same.
     UIManager:nextTick(function()
-        self:goodbye()
-        Safe.call("leaving", function() self.ui:onClose() end) -- KOReader writes its own things down
-        UIManager:quit(again and 85 or 0)
+        UIManager:broadcastEvent(Event:new(again and "Restart" or "Exit"))
+        -- KOReader is done when nothing is on the screen any more, so this page goes last. Its picture stays
+        -- until the Kindle draws something else.
+        local tries = 0
+        local function last()
+            local up = UIManager._window_stack
+            tries = tries + 1
+            if up and #up > 1 and tries < 25 then UIManager:scheduleIn(0.2, last) return end
+            if bye and up then UIManager:close(bye) end
+            if up and #UIManager._window_stack > 0 then UIManager:quit(again and 85 or 0) end -- something wouldn't go
+        end
+        if not again then last() end
     end)
 end
 
@@ -365,6 +383,7 @@ end
 
 -- Put away what a sync brought: new books onto the shelf, unwanted ones off it, new choices made so.
 function App:settle(reply)
+    if reply.look_gone and reply.look_gone == Looks.now() then Prefs.share("calendar", "look", "valley") end
     local new = {}
     for _i, b in ipairs(reply.got or {}) do if b.id then new[b.id] = true end end
     if next(new) then Library.forget(); Library.scan() end
@@ -541,7 +560,9 @@ function App:takeOver()
     local pages = package.loaded["document/doccache"]
     if pages and not pages.tindle_kept then
         pages.tindle_kept = pages.serialize
-        pages.serialize = function(...) return Safe.call("page cache", pages.tindle_kept, ...) end
+        -- The next chapter is made ready in another process, which may have thrown out an old page. KOReader's list
+        -- still has that one, and then it trips over it, every time, and never clears up again. So: look first.
+        pages.serialize = function(...) return Safe.call("page cache", function(...) pages:refreshSnapshot(); return pages.tindle_kept(...) end, ...) end
     end
     local function bar(whole)
         return Safe.call("reading bar", function()

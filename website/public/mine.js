@@ -102,6 +102,7 @@ async function pictures() {
   if (taking || shots.size) return;
   taking = true;
   const p = await kindle(document.createElement("div"), { ...(await mirror(state)), wide: 240, still: true }), all = new Map();
+  p.go("home"); // the month, whatever Home opens
   for (const l of looks) {
     p.look(l.id); await new Promise((r) => setTimeout(r, 40));
     const c = document.createElement("canvas"), s = p.canvas; c.width = s.width; c.height = Math.round(s.width * 0.86); c.getContext("2d").drawImage(s, 0, 0); all.set(l.id, c);
@@ -120,7 +121,7 @@ function drawLooks() {
 
 // The places -----------------------------------------------------------------------------------
 // An hour of the day, written the way the Kindle's clock is set.
-const hours = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => { const h = from + i; return [plain("clock").h24 === false ? `${h % 12 || 12} ${h < 12 ? "am" : "pm"}` : `${String(h).padStart(2, "0")}:00`, h]; });
+const hours = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => { const h = from + i; return [plain("clock").h24 === false ? `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}` : `${String(h).padStart(2, "0")}:00`, h]; });
 const DRAW = {
   today() {
     drawLooks(); pictures().catch((e) => { taking = false; console.warn("looks:", e); });

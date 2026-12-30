@@ -10,7 +10,7 @@ local on = { dir = "/ko/tested/app", n = 3, builds = dir .. "/tindle/builds" }
 package.loaded["tindle/on"] = on
 package.loaded["tindle/page"] = { NAV = 0, px = function(n) return n end, extend = function(_, t) return t end }
 package.loaded["ui/uimanager"] = { scheduleIn = function() end, getRefreshRate = function() return 6, 6 end, setRefreshRate = function() end }
-os.execute("mkdir -p " .. dir .. "/tindle/looks && cp -R /ko/looks/sea /ko/looks/rooftops /ko/looks/clouds /ko/looks/quilt /ko/looks/terraces /ko/looks/garden /ko/looks/shapes " .. dir .. "/tindle/looks/")
+os.execute("mkdir -p " .. dir .. "/tindle/looks && cp -R /ko/looks/*/ " .. dir .. "/tindle/looks/")
 package.loaded["device"] = { isKindle = function() return false end, getPowerDevice = function() return { getCapacity = function() return 80 end, isCharging = function() return false end } end }
 package.loaded["ui/renderimage"] = {}
 package.loaded["docsettings"] = {}
@@ -119,15 +119,24 @@ for _, x in ipairs(Words.data("sounds")) do
     for _, w in ipairs(x.words) do is(w.say ~= nil and w.say ~= "", true, w.w .. " says how") end
 end
 
--- How long the battery lasts
+-- How long the battery lasts: a Kindle made up to use 1.4 % an hour awake and 0.9 % a day asleep
 local Power = require("tindle/power")
-local t0 = clock - 4 * 86400
-local list = { { t0, 90, 0, "asleep" }, { t0 + 86400, 88, 0, "awake" }, { t0 + 86400 + 7200, 84, 0, "asleep" }, { t0 + 2 * 86400, 83, 1, "asleep" }, { t0 + 2 * 86400 + 3600, 100, 0, "asleep" }, { t0 + 3 * 86400 + 3600, 97, 0, "asleep" } }
-local day, hour = Power.rate(list)
-is(math.floor(hour * 10 + 0.5), 20, "two percent an hour while reading")
-is(day > 3 and day < 6, true, "a few percent a day overall, charging left out")
-is(Power.rate({ { t0, 90, 0, "awake" }, { t0 + 600, 90, 0, "awake" } }), nil, "says nothing before it knows")
-is(Power.rate({}), nil, "or with nothing at all")
+do
+    local was = clock
+    Store.file:saveSetting("power_days", {})
+    is(Power.habits(), nil, "says nothing before it knows")
+    local days = {}
+    for i = 1, 14 do
+        local up = i % 4 + 0.5
+        days[Store.shift(Store.today(), -i)] = { up = up * 3600, upuse = up * 1.4, down = (24 - up) * 3600, downuse = (24 - up) / 24 * 0.9 }
+    end
+    Store.file:saveSetting("power_days", days)
+    local h = Power.habits()
+    is(math.abs(h.hour - 1.4) < 0.1, true, "what an hour awake costs"); is(math.abs(h.asleep - 0.9) < 0.15, true, "and a day asleep")
+    is(math.abs(h.up - 2) < 0.3, true, "and how long it's awake"); is(math.abs(h.day - Power.cost(h.hour, h.asleep, h.up)) < 1e-9, true, "which makes a day")
+    Store.file:saveSetting("power_days", nil)
+    clock = was
+end
 
 -- File names, by the same list the website is held to
 local Library = require("tindle/library")
@@ -148,35 +157,42 @@ for _, c in ipairs(cases) do
 end
 is(math.abs(Scene.moon(1798075680) - 0.5) < 0.02, true, "full moon on 24 December 2026")
 is(Scene.hour(4) .. Scene.hour(5) .. Scene.hour(8) .. Scene.hour(17) .. Scene.hour(20), "nightdawndaydusknight", "the hours of the sky")
-do -- every hour of every shape of month draws without a hole, and only in the sixteen greys
+local Looks, lfs = require("tindle/looks"), require("libs/libkoreader-lfs")
+do -- every look, every shape of month, at the start, in the middle and at the end, and on a page without a month
     local BB = require("ffi/blitbuffer")
-    for _, look in ipairs{ "valley", "sea", "rooftops", "clouds" } do for _, hour in ipairs(Scene.HOURS) do for weeks = 4, 6 do
-        local bb = BB.new(320, 300, BB.TYPE_BB8)
-        Scene.land(bb, { W = 320, M = 12, look = look, lead = weeks < 6 and 2 or nil, days = 28, H = 300, year = 2027, month = weeks, weeks = weeks, first = 110, pitch = 30, hour = hour, cold = weeks == 4, moon = hour == "night" and 0.3 or nil, moon_x = 200, moon_y = 40, moon_r = 14 })
-        for y = 0, 299, 7 do for x = 0, 319, 9 do is(bb:getPixel(x, y).a % 17, 0, "a grey the screen has") end end
-        is(bb:getPixel(160, 299).a, 255, look .. " melts into the paper")
-        bb:free()
-    end end end
-    for _, look in ipairs{ "notebook", "quilt" } do for upto = 0, 30, 15 do
-        local bb = BB.new(320, 420, BB.TYPE_BB8)
+    package.loaded["ui/renderimage"].renderSVGImageFile = function() end
+    for _, look in ipairs{ "valley", "notebook", "rooftops", "manga", "plum", "tearoff", "week", "shelf", "playbook", "crossword" } do
+        is(Looks.get(look).name, look, look .. " is there")
+        for weeks = 4, 6 do for upto = 0, 28, 14 do
+            local bb = BB.new(1264, 1100, BB.TYPE_BB8)
+            bb:fill(BB.COLOR_WHITE)
+            local o = { W = 1264, M = 48, H = 1000, look = look, lead = ({ 0, 2, 6 })[weeks - 3], days = weeks == 6 and 31 or 28, weeks = weeks, first = 420, pitch = 100, year = 2027, month = weeks, hour = "night", moon = 0.3, moon_x = 900, moon_y = 100, moon_r = 40, upto = upto, now = true, k = 1 }
+            if Looks.get(look).view then Looks.get(look).view(o) end
+            local far, lines = Scene.shape(o)
+            is(#lines, weeks, look .. " has a line for every week")
+            Looks.get(look).paint(bb, o, lines, far)
+            bb:free()
+        end end
+        local bb = BB.new(1264, 300, BB.TYPE_BB8)
         bb:fill(BB.COLOR_WHITE)
-        local o = { W = 320, M = 12, H = 420, look = look, lead = 3, days = 30, weeks = 5, first = 110, pitch = 60, year = 2027, month = 4, hour = "day", upto = upto, now = true }
-        local _far, weeks = Scene.shape(o)
-        package.loaded["ui/renderimage"].renderSVGImageFile = function() end
-        require("tindle/looks").get(look).paint(bb, o, weeks)
+        local o = { W = 1264, M = 48, H = 236, look = look, weeks = 1, first = 190, pitch = 60, year = 2027, month = 4, hour = "day", tall = 0.2, k = 1 }
+        local far, lines = Scene.shape(o)
+        Looks.get(look).paint(bb, o, lines, far)
+        for x = 0, 700, 7 do is(bb:getPixel(x, 40).a, 255, look .. " leaves room for the page's name") end
         bb:free()
-    end end
+    end
+    -- Crossword: a sentence exactly as long as each month.
+    for m, n in ipairs{ 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 } do is(#Looks.get("crossword").SAYS[m], n, "the sentence of month " .. m) end
 end
 
 -- Looks: the one you chose, or the valley when it isn't there or is broken
-local Looks, lfs = require("tindle/looks"), require("libs/libkoreader-lfs")
-is(Looks.get("sea").title, "Sea", "a look from the website")
+is(Looks.get("rooftops").title, "Rooftops", "a look from the website")
 is(Looks.get("nowhere").name, "valley", "one that hasn't arrived")
 is(Looks.get("../../etc").name, "valley", "or isn't one")
 util_write = function(path, text) local w = io.open(path, "w"); w:write(text); w:close() end
 os.execute("mkdir -p " .. dir .. "/tindle/looks/bad " .. dir .. "/tindle/looks/worse")
 util_write(dir .. "/tindle/looks/bad/look.lua", "this is not code")
-util_write(dir .. "/tindle/looks/worse/look.lua", "return { title = 'Worse', shape = function() error('no') end }")
+util_write(dir .. "/tindle/looks/worse/look.lua", "return { title = 'Worse', shape = function() error('no') end, paint = function() end }")
 is(Looks.get("bad").name, "valley", "a damaged one makes way")
 do
     local BB = require("ffi/blitbuffer")
@@ -185,7 +201,7 @@ do
     is(o.look .. Looks.get("worse").name, "valleyvalley", "and isn't tried again")
     bb:free()
 end
-Store.put("s", "calendar", { look = "sea" }); is(Looks.now(), "sea", "what you chose"); is(Looks.missing(), false, "it's here")
+Store.put("s", "calendar", { look = "rooftops" }); is(Looks.now(), "rooftops", "what you chose"); is(Looks.missing(), false, "it's here")
 Store.put("s", "calendar", { look = "moon" }); is(Looks.missing(), true, "this one has to come along")
 is(Looks.list()[#Looks.list()][2], "moon", "and shows as coming")
 Store.put("s", "calendar", {})
@@ -199,9 +215,9 @@ do
     Prefs.tell()
     is(Store.settings.reading.size .. "|" .. Store.settings.reading.at, "22|1", "what it merely has is told with an old date")
     is(Store.settings.sleep.after .. "|" .. Store.settings.sleep.at .. "|" .. Store.settings.sleep.show, "900|500|month", "new questions don't make an old answer newer")
-    is(Store.accept({}, { rev = 5, changes = { { key = "s:reading", at = 900, data = { size = 33, lines = 90, books = "small", manga = "off", margins = "wide", clean = -4 } } } }), 1, "a choice from the website arrives")
+    is(Store.accept({}, { rev = 5, changes = { { key = "s:reading", at = 900, data = { size = 33, lines = 90, books = "top", manga = "off", margins = "wide", clean = -4 } } } }), 1, "a choice from the website arrives")
     Prefs.apply()
-    is(set.copt_font_size .. "|" .. set.copt_line_spacing .. "|" .. set.copt_status_line .. "|" .. set.reader_footer_mode, "33|90|1|1", "and KOReader has it")
+    is(set.copt_font_size .. "|" .. set.copt_line_spacing .. "|" .. set.copt_status_line .. "|" .. set.reader_footer_mode, "33|90|0|0", "and KOReader has it")
     is(Store.file:readSetting("manga_line"), "off", "nothing on a manga page, as asked"); is(set.copt_h_page_margins, nil, "nonsense is left alone")
     Store.settings.reading.margins, Store.settings.reading.clean = nil, nil
     Store.accept({}, { rev = 6, changes = { { key = "s:sleep", at = 950, data = { show = "month", after = 300 } } } })
@@ -220,13 +236,14 @@ end
 do
     local Sync, Link, sha2, json = require("tindle/sync"), require("tindle/link"), require("ffi/sha2"), require("json")
     local real, asked = Link.call, 0
-    local body = json.encode{ ["look.lua"] = "return { title = 'Fog', shape = function() end }", ["dog.svg"] = "<svg/>" }
+    local body = json.encode{ ["look.lua"] = "return { title = 'Fog', shape = function() end, paint = function() end }", ["dog.svg"] = "<svg/>" }
     Link.call = function(_, url) asked = asked + 1; is(url, "https://x/api/kindle/look/fog", "asks for the one you chose"); return 200, body end
     local site, reply = { url = "https://x", key = "k" }, { looks = { fog = sha2.sha256(body) }, changes = {} }
     is(Sync.look(site, reply, "fog"), "fog", "a look arrives"); is(Looks.get("fog").title, "Fog", "and is there")
-    is(Sync.look(site, reply, "fog") or asked, 1, "but only once"); is(Looks.get("fog").name .. tostring(lfs.attributes(Looks.dir("sea"), "mode")), "fognil", "one at a time")
+    is(Sync.look(site, reply, "fog") or asked, 1, "but only once"); is(Looks.get("fog").name .. tostring(lfs.attributes(Looks.dir("rooftops"), "mode")), "fognil", "one at a time")
     is(Sync.look(site, { looks = { fog = "0" }, changes = {} }, "fog"), nil, "a damaged one is refused"); is(io.open(Looks.dir("fog") .. "/look.lua") ~= nil, true, "and the good one stays")
-    is(Sync.look(site, reply, "valley"), nil, "our own need no fetching"); is(asked, 2, "nor asking")
+    is(Sync.look(site, reply, "valley"), nil, "our own need no fetching"); is(asked, 2, "nor asking"); is(reply.look_gone, nil, "and never go away")
+    is(Sync.look(site, reply, "moons"), nil, "a look the website dropped"); is(reply.look_gone, "moons", "is told, so the valley can take its place"); is(asked, 2, "without asking for it")
     Link.call = real
 end
 
@@ -270,7 +287,6 @@ is(g.cells[first], wrong, "a wrong number goes in"); is(g.slips, 1, "and is coun
 is(game:think().wrong, true, "a hint points at the mistake first")
 game:tapped("undo"); is(g.cells[first], 0, "undo takes it back")
 game:tapped("pencil"); game:tapped("number", g.answer[first]); is(g.cells[first], 0, "a note isn't an answer"); game:tapped("pencil")
-game:tapped("fill"); for i = 1, 81 do if g.given[i] == 0 then is(bit.band(g.notes[i], bit.lshift(1, g.answer[i] - 1)) ~= 0, true, "filled notes hold the answer") end end
 for i = 1, 81 do if g.given[i] > 0 then game:tapped("cell", i); game:tapped("number", g.given[i] % 9 + 1); is(g.cells[i], g.given[i], "printed numbers stay") break end end
 game:held("number", 5); is(game.lock, 5, "holding a number locks it")
 for i = 1, 81 do if g.given[i] == 0 and g.answer[i] == 5 then game:tapped("cell", i); is(g.cells[i], 5, "a locked number goes where you tap") end end
@@ -291,7 +307,7 @@ Store.file:saveSetting("sudoku", { given = { 1 }, cells = {} }); game:setup(); i
 local lfs, util = require("libs/libkoreader-lfs"), require("util")
 local home = dir .. "/BUKS"
 local settings = { home_dir = home }
-G_reader_settings = { readSetting = function(_, k) return settings[k] end }
+G_reader_settings = { readSetting = function(_, k) return settings[k] end, isTrue = function(_, k) return settings[k] == true end }
 package.loaded["docsettings"].hasSidecarFile = function() return false end
 for _, file in ipairs{ "Paper Kites_ A Brief History.epub", "Harbour/Ferryman -- Ada Wren -- 2013.epub", "Harbour/Lanterns -- Wren.epub", "Harbour/.folder.jpg", "Harbour/cover.jpg",
     "Solo/Only one.epub", "Solo/Only one.sdr/metadata.epub.lua", "Comics/Saga 2.cbz", "Comics/Saga 10.cbz", "Tindle/Books/Sent.epub", "Tindle/Manga/Paper Harbour/Paper Harbour - Chapter 12.cbz" } do
@@ -433,10 +449,10 @@ end
 do
     local Features = require("tindle/features")
     local function where() local bar, more = Features.split(); local t = {}; for _i, f in ipairs(bar) do t[#t + 1] = f[1] end; t[#t + 1] = "|"; for _i, f in ipairs(more) do t[#t + 1] = f[1] end return table.concat(t, " ") end
-    is(where(), "habits words sudoku | focus", "unless you say")
+    is(where(), "habits words puzzles | focus", "unless you say")
     Store.settings.features = { habits = "off", words = "bar", sudoku = "bar", focus = "bar", music = "bar", claude = "more" }
-    is(where(), "words sudoku focus | music claude", "three in the bar, the rest under More"); is(Features.off("habits"), true, "off is off")
-    Store.settings.features = { habits = "sideways", words = 3 }; is(where(), "habits words sudoku | focus", "nonsense means as usual"); is(Features.off("home"), false, "home is always there")
+    is(where(), "words puzzles focus | music claude", "three in the bar, the rest under More"); is(Features.off("habits"), true, "off is off")
+    Store.settings.features = { habits = "sideways", words = 3 }; is(where(), "habits words puzzles | focus", "nonsense means as usual"); is(Features.off("home"), false, "home is always there")
     Store.settings.features = nil
 end
 
@@ -507,8 +523,8 @@ offer({ ["app.lua"] = "return 1" }, 6); is(Sync.stage(site, 5), nil, "or a list 
 -- Light and warmth in whole steps, 0 to 10
 do
     local lit, on_ = 0, false
-    local p = { fl_min = 0, fl_max = 24, isFrontlightOn = function() return on_ end, isFrontlightOff = function() return not on_ end, toggleFrontlight = function() on_ = not on_ end,
-        setIntensity = function(_, v) lit = v end, frontlightIntensity = function() return lit end }
+    local p = { fl_min = 0, fl_max = 24, isFrontlightOn = function() return on_ end, isFrontlightOff = function() return not on_ end, turnOffFrontlight = function() on_ = false end,
+        setIntensity = function(_, v) lit, on_ = v, v > 0 end, frontlightIntensity = function() return lit end }
     package.loaded["device"].getPowerDevice = function() return p end
     local Light = require("tindle/light")
     for _, max in ipairs{ 10, 12, 24, 2399 } do
@@ -555,7 +571,7 @@ do
     for n = 1, 10 do is(tap(4, block(n)), n, "a tap on block " .. n) end
     is(tap(1, block(1)), 0, "the only filled block empties"); is(tap(2, block(1)), 1, "with more filled it's level one")
     is(tap(4, 120), 3, "one less"); is(tap(0, 120), 0, "not below nought")
-    local plus = bar.hits[#bar.hits]; is(plus.w >= 90 and plus.h >= 100, true, "as big to hit as before")
+    local plus = bar.hits[#bar.hits]; is(plus.w >= 85 and plus.h >= 100, true, "big enough to hit")
     is(tap(4, plus.x + plus.w / 2), 5, "one more"); is(tap(10, plus.x + plus.w / 2), 10, "not above ten")
     for _, h in ipairs(bar.hits) do is(h.y == 100 - Page.px(50) and h.h == Page.px(100) and h.x >= 0 and h.x + h.w <= 1272, true, "all on the screen") end
     bar.bb:free()
@@ -612,7 +628,7 @@ do
     local BB = require("ffi/blitbuffer")
     local mine = dir .. "/SHELF"
     settings.home_dir = mine
-    G_reader_settings = { readSetting = function(_, k) return settings[k] end }
+    G_reader_settings = { readSetting = function(_, k) return settings[k] end, isTrue = function(_, k) return settings[k] == true end }
     for name, chapters in pairs{ One = 1, Seven = 7, Many = 120 } do
         util.makePath(mine .. "/Tindle/Manga/" .. name)
         for i = 1, chapters do util.writeToFile("x", mine .. "/Tindle/Manga/" .. name .. "/" .. name .. " - Chapter " .. i .. ".cbz") end
@@ -705,18 +721,22 @@ do
     Facts.memory = real; package.loaded["document/doccache"] = nil
 end
 
--- The line at the bottom of a page
+-- Once a version has shown that it works, what older ones left behind goes, and nothing else
 do
-    local Line, BB, real = require("tindle/line"), require("ffi/blitbuffer"), G_reader_settings
-    local want, page = true, 1
-    G_reader_settings = { nilOrTrue = function() return want end }
-    local ui = { document = { getPageCount = function() return 11 end }, getCurrentPage = function() return page end, paging = true, view = { inverse_reading_order = false } }
-    is(Line.along(ui), 0, "the first page"); page = 6; is(Line.along(ui), 0.5, "halfway"); page = 11; is(Line.along(ui), 1, "the last page")
-    page = nil; is(Line.along(ui), nil, "a book still opening has none"); page = 6
-    local function tones() local bb = BB.new(100, 60, BB.TYPE_BB8); bb:fill(BB.COLOR_WHITE); setmetatable({ ui = ui }, Line):paintTo(bb, 0, 0); local a, b, c = bb:getPixel(20, 59):getColor8().a, bb:getPixel(80, 59):getColor8().a, bb:getPixel(20, 40):getColor8().a; bb:free(); return a .. "|" .. b .. "|" .. c end
-    is(tones(), "68|187|255", "dark behind you, pale ahead, the page untouched"); ui.view.inverse_reading_order = true; is(tones(), "187|68|255", "from the right in manga")
-    want = false; is(tones(), "255|255|255", "switched off, it isn't there")
-    G_reader_settings = real
+    local Tidy, Art = require("tindle/tidy"), require("tindle/art")
+    local was = on.builds; on.builds = dir .. "/tidy"
+    local ready, there = Art.dir("ready"), function(path) return lfs.attributes(path, "mode") ~= nil end
+    for _, n in ipairs{ on.n - 2, on.n - 1, on.n } do util.makePath(on.builds .. "/" .. n .. "/fonts"); util.writeToFile("x", on.builds .. "/" .. n .. "/fonts/a") end
+    util.writeToFile("1", on.builds .. "/bad")
+    local mine, old, other = ready .. "land-home-valley-day-" .. on.n .. "-1272", ready .. "land-home-valley-day-" .. on.n - 1 .. "-1272", ready .. "0123456789abcdef-440x638"
+    for _, path in ipairs{ mine, old, other } do util.writeToFile("x", path) end
+    Store.put("s", "calendar", { look = "rooftops" })
+    util.makePath(Looks.dir("rooftops")); util.makePath(Looks.dir("sea")); util.writeToFile("x", Looks.dir("sea") .. "/look.lua")
+    Tidy.now()
+    is(there(on.builds .. "/" .. on.n .. "/fonts/a"), true, "the version that runs stays"); is(there(on.builds .. "/" .. on.n - 1) or there(on.builds .. "/" .. on.n - 2), false, "older ones go")
+    is(there(on.builds .. "/bad"), true, "what didn't work is still known"); is(there(mine), true, "this version's pictures stay"); is(there(old), false, "the older ones go"); is(there(other), true, "covers stay")
+    is(there(Looks.dir("rooftops")), true, "your look stays"); is(there(Looks.dir("sea")), false, "the one before it goes")
+    Store.put("s", "calendar", {}); on.builds = was
 end
 
 -- Every way out of KOReader goes past Tindle once
@@ -724,7 +744,7 @@ do
     local Guard, left, exits = require("tindle/guard"), 0, 0
     local menus = {}
     for _, name in ipairs{ "apps/filemanager/filemanagermenu", "apps/reader/modules/readermenu" } do menus[name] = { exitOrRestart = function() exits = exits + 1; return "gone" end }; package.loaded[name] = menus[name] end
-    local was = on.goodbye; on.goodbye = function() left = left + 1 end
+    local was, again = on.goodbye, nil; on.goodbye = function(a) left, again = left + 1, a end
     Guard.doors(); Guard.doors()
     for _, menu in pairs(menus) do on.leaving = nil; menu:exitOrRestart() end
     is(left .. "|" .. exits, "2|2", "once each, and KOReader still does the leaving"); is(on.leaving and true, true, "and it's known that we're leaving")

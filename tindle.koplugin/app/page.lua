@@ -43,7 +43,7 @@ function Page.clock(t)
     local h, m = t:match("^(%d+):(%d+)")
     if not h or not G_reader_settings:isTrue("twelve_hour_clock") then return t end
     h = tonumber(h)
-    return (h % 12 == 0 and 12 or h % 12) .. ":" .. m .. (h < 12 and " am" or " pm")
+    return (h % 12 == 0 and 12 or h % 12) .. ":" .. m .. (h < 12 and " AM" or " PM")
 end
 
 function Page:init()
@@ -144,12 +144,12 @@ function Page:corner()
     self:frame(W - M - px(46), px(41), px(40), px(24), 3, 6, ink)
     self:rect(W - M - px(5), px(47), px(5), px(12), ink)
     self:rect(W - M - px(40), px(47), px(28) * full / 100, px(12), ink)
-    local x = W - M - px(58)
+    local x = W - M - px(56)
     x = x - self:text(full .. "%", x, px(64), 30, { align = "right", color = ink })
     self:hit(x - px(8), 0, W - x + px(8), px(100), "power")
     -- What's under the time is kept, so the next minute can be written without drawing the page again.
     local wide = math.floor(self:text(Page.clock("00:00"), 0, 0, 32, { bold = true, measure = true }) + px(8))
-    x = math.floor(x - px(26) - wide)
+    x = math.floor(x - px(16) - wide)
     self.dial = { x = x, y = px(28), w = wide, h = px(50), under = Blitbuffer.new(wide, px(50), Blitbuffer.TYPE_BB8) }
     self.dial.under:blitFrom(self.bb, 0, 0, x, px(28), wide, px(50))
     self:hands()
@@ -243,9 +243,9 @@ function Page:land(h, name, seed, o)
     o = o or {}
     if o.moon and h < px(320) then o.moon = { 0.88, 172, 34 } end -- below the corner, right of the name
     local now = os.date("*t")
-    local hour = Scene.hour(now.hour)
+    local hour = require("tindle/looks").get().hours and Scene.hour(now.hour) or "day"
     local dark = hour == "night" or hour == "dusk"
-    local land = { W = self.W, M = self.M, H = h, year = seed, look = require("tindle/looks").now(), month = 1, weeks = o.weeks or 2, first = h - px(o.low or 132), pitch = px(o.pitch or 58), hour = hour, tall = o.tall or 0.62, melt = o.melt or 62,
+    local land = { W = self.W, M = self.M, H = h, year = seed, look = require("tindle/looks").now(), month = 1, weeks = o.weeks or 2, first = h - px(o.low or 132), pitch = px(o.pitch or 58), hour = hour, tall = o.tall or 0.62, 
         cold = now.month > 10 or now.month < 4, day = 0, moon = dark and Scene.moon(os.time()) or nil, moon_x = o.moon and math.floor(self.W * o.moon[1]), moon_y = o.moon and px(o.moon[2]), moon_r = o.moon and px(o.moon[3]) }
     -- On a short header nothing may run through the page's name, so the land stays low, under it.
     if h < px(320) then land.first, land.weeks, land.tall = h - px(o.low and o.low > 140 and 84 or 42), 1, 0.2 end

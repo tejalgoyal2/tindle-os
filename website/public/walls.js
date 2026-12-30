@@ -109,7 +109,7 @@ async function made() {
 // One you have already, on the copy.
 async function look(p) {
   clear();
-  try { const i = new Image(); i.src = "/api/pictures/" + p.id; await i.decode(); const c = $("#wall"), s = pixels(i, i.naturalWidth, i.naturalHeight, 1800); show(fitted(s.g, s.w, s.h, c.width, c.height, { levels: false }), p.name || "A wallpaper"); } catch {}
+  try { const i = new Image(); i.src = "/api/pictures/" + p.id; await i.decode(); const c = $("#wall"), s = pixels(i, i.naturalWidth, i.naturalHeight, 1800); show(fitted(s.g, s.w, s.h, c.width, c.height, { levels: false }), (p.name || "A wallpaper") + (p.kept ? ". The sharp one is on your Kindle." : "")); } catch {}
 }
 
 const SHOWS = { mix: "Your Kindle takes turns between these, your month and lines you marked.", walls: "Your Kindle shows these while it's asleep, a new one each time.", month: "Your Kindle shows your month while it's asleep, not these.", line: "Your Kindle shows lines you marked while it's asleep, not these.", cover: "Your Kindle shows your book while it's asleep, not these." };

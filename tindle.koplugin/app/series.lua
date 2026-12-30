@@ -54,7 +54,7 @@ function Series.called(item) return item.label and (item.name:lower():find("vol"
 
 function Series:compose()
     local s, W, M = self.series, self.W, self.M
-    self:land(px(560), "series", 83, { low = 190, pitch = 84, tall = 0.9, melt = 90 })
+    self:land(px(560), "series", 83, { low = 190, pitch = 84, tall = 0.9 })
     self:crumb(self.over and Series.called((self:current())) or _("Library"))
     self:corner()
     local cw, ch, top = px(256), px(384), px(108)

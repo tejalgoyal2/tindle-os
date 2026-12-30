@@ -5,11 +5,16 @@ Kindle. The rest live on the website, and only the one you choose there comes al
 A look is a table:
   title             its name
   shape(o, roll, k) the lines of the land: far ones, and one per week
-  hill(h, near, o)  change how a hill is shaded        after(bb, o, far, weeks, k)  draw on top of it
+  paint(bb, o, weeks, far)  everything that stays the same all day. It's kept on disk
+  cell(o, d)        where a day is: its corner, and its middle    day(page, o, d, now, picked)  the day itself
   today(...)        what stands on today               grows   whether trees fit here
-  paper             drawn flat like a page: then paint(bb, o) and day(page, o, d, ...) do the work
-    ink             how light its words are, when it's a dark page
-    key(o)          what else its picture depends on     asleep(p, now)  its own sleeping screen
+  hours             it has a sky, so its picture depends on the hour
+  names, lean       where the names of the weekdays go, down the page and across a day
+  key(o)            what else its picture depends on   asleep(p, now)  its own sleeping screen
+And when it's more than another drawing of the same page:
+  view(o)           its own sizes: `first`, `pitch`, and `H`, below which today's list begins
+  page(p, o)        draws the days itself              sky(p, o)  draws the name of the month itself
+  step(p, by)       what the arrows do                 whole   a tap on a day changes more than the list
 ]]
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
@@ -31,7 +36,7 @@ local function fetch(name)
     local file = Looks.dir(name) .. "/look.lua"
     if not name:match("^%w+$") or not lfs.attributes(file, "mode") then return end
     local look = Safe.call("the look " .. name, function() return assert(loadfile(file))() end)
-    if type(look) == "table" and look.shape then return look end
+    if type(look) == "table" and look.shape and look.paint then return look end -- one from before 2.3 can't be drawn any more
 end
 
 -- The look you asked for. Until it has arrived, or if it doesn't work, the valley.

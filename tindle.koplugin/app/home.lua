@@ -30,13 +30,15 @@ local function stamp(y, m, d) return os.time{ year = y, month = m, day = d, hour
 function Home.view(W, year, month, hour)
     local lead, days = os.date("*t", stamp(year, month, 1)).wday - 1, os.date("*t", stamp(year, month + 1, 0)).day
     local weeks, look = math.ceil((lead + days) / 7), Looks.get()
-    if look.paper then hour = "day" end -- paper is paper, whatever the time
+    if not look.hours then hour = "day" end -- paper is paper, whatever the time
     local pitch, dark = px(weeks > 5 and 92 or weeks < 5 and 126 or 108), hour == "night" or hour == "dusk"
     local ty, tm, td = Store.parse(Store.today())
     local ahead = year * 12 + month - ty * 12 - tm
-    return { W = W, M = px(48), H = FIRST + weeks * pitch + px(4), year = year, month = month, weeks = weeks, first = FIRST, pitch = pitch, tall = 0.8, hour = hour, lead = lead, days = days, look = look.name,
+    local o = { W = W, M = px(48), H = FIRST + weeks * pitch + px(4), year = year, month = month, weeks = weeks, first = FIRST, pitch = pitch, tall = 0.56, hour = hour, lead = lead, days = days, look = look.name,
         upto = look.paper and (ahead < 0 and days or ahead > 0 and 0 or td - 1) or nil, now = ahead == 0, -- how many days are behind you
         cold = month > 10 or month < 4, moon = dark and Scene.moon(os.time()) or nil, moon_x = math.floor(W * 0.7), moon_y = px(dark and 152 or 142), moon_r = px(dark and 52 or 42) }
+    if look.view then look.view(o) end
+    return o
 end
 
 function Home:compose()
@@ -45,50 +47,43 @@ function Home:compose()
     self.col, self.under = (self.W - 2 * self.M) / 7, self.plot.H
     self.plot.crests = Scene.paint(self.bb, self.plot, "today")
     self.look, self.hour = Looks.get(self.plot.look), self.plot.hour
-    for d = 1, self.plot.days do self:day(string.format("%04d-%02d-%02d", self.year, self.month, d), d) end
+    if self.look.page then self.look.page(self, self.plot)
+    else for d = 1, self.plot.days do self:day(string.format("%04d-%02d-%02d", self.year, self.month, d), d) end end
     self:sky()
     self:list(self.under, self.H - Page.NAV - px(6))
 end
 
--- Where a day is: its left edge, how wide it is, and which hill it's on.
-function Home:spot(d)
-    local slot = self.plot.lead + d - 1
-    return self.M + slot % 7 * self.col, self.col, math.floor(slot / 7) + 1
+function Home:day(day, d)
+    local o = self.plot
+    self.look.day(self, o, d, day == self.today, day == self.picked)
+    local x, y, _cx, _cy, w, h = self.look.cell(o, d)
+    self:hit(x, y, w or self.col, h or o.pitch, "day", day)
 end
 
-function Home:day(day, d)
-    local now, picked = day == self.today, day == self.picked
-    if self.look.paper then
-        self.look.day(self, self.plot, d, now, picked)
-        local x, y = self.look.cell(self.plot, d)
-        self:hit(x, y, self.col, self.plot.pitch, "day", day)
-        return
-    end
-    local x, w, week = self:spot(d)
-    Scene.day(self.bb, self.plot, day, x, w, week)
-    -- The number rides on its hill.
-    local nx = x + w * 0.24
-    local ny = self.plot.crests[week][math.floor(nx)] + px(62)
-    if now then self:rect(nx - px(31), ny - px(43), px(62), px(62), self.INK, 31)
-    elseif picked then self:frame(nx - px(31), ny - px(43), px(62), px(62), 3, 31, self.INK) end
-    self:text(tostring(d), nx, ny, 36, { face = "display", align = "center", color = now and self.WHITE or self.INK })
-    self:hit(x, FIRST + (week - 1) * self.plot.pitch - px(30), w, self.plot.pitch, "day", day)
+-- The arrows, and the way to the whole month on one page.
+function Home:arrows(x, y)
+    self:icon("i-left", x - px(98), y, 44, self.SKY.a)
+    self:icon("i-right", x, y, 44, self.SKY.a)
+    self:hit(x - px(160), y - px(52), px(110), px(110), "step", -1)
+    self:hit(x - px(50), y - px(52), px(70) + self.M, px(110), "step", 1)
+end
+function Home:grid(x, y)
+    self:icon("i-grid", x, y, 48, self.SKY.a)
+    self:hit(x - px(50), y - px(50), px(100), px(100), "month")
 end
 
 function Home:sky()
-    local W, M, ink = self.W, self.M, Scene.ink(self.hour, self.plot.look)
-    local tone = ink.a
-    self.SKY = ink
-    self:text(os.date("%A ") .. tonumber(os.date("%d")), M, px(66), 36, { color = ink })
+    local W, M, look = self.W, self.M, self.look
+    self.SKY = Scene.ink(self.hour, self.plot.look)
     self:corner()
-    local w = self:text(os.date("%b %Y", stamp(self.year, self.month, 1)):upper(), M - px(4), px(186), 104, { face = "display", color = ink })
-    self:icon("i-grid", M + w + px(50), px(152), 48, tone) -- the whole month, with what's on each day
-    self:hit(0, px(100), M + w + px(100), px(110), "month")
-    self:icon("i-left", W - M - px(118), px(152), 44, tone)
-    self:icon("i-right", W - M - px(20), px(152), 44, tone)
-    self:hit(W - M - px(180), px(100), px(110), px(110), "step", -1)
-    self:hit(W - M - px(70), px(100), px(70) + M, px(110), "step", 1)
-    for i = 1, 7 do self:text(os.date("%a", stamp(2023, 1, i)), M + (i - 1) * self.col + self.col * (self.look.paper and 0.5 or 0.24), px(self.look.paper and 316 or 234), 27, { align = "center", color = ink }) end
+    if look.sky then return look.sky(self, self.plot) end
+    self:text(os.date("%A ") .. tonumber(os.date("%d")), M, px(66), 36, { color = self.SKY })
+    local w = self:text(os.date("%b %Y", stamp(self.year, self.month, 1)):upper(), M - px(4), px(186), 104, { face = "display", color = self.SKY })
+    self:hit(0, px(100), M + w, px(110), "month")
+    self:grid(M + w + px(50), px(152))
+    self:arrows(W - M - px(20), px(152))
+    if look.names == false then return end
+    for i = 1, 7 do self:text(os.date("%a", stamp(2023, 1, i)), M + (i - 1 + (look.lean or 0.5)) * self.col, px(look.names or 316), 27, { align = "center", color = self.SKY }) end
 end
 
 function Home:list(y, bottom)
@@ -131,7 +126,10 @@ function Home:list(y, bottom)
 end
 
 -- The hill the picked day is on and everything below it.
-function Home:refreshList() self:refresh(0, px(256), self.W, self.H - Page.NAV - px(256)) end
+function Home:refreshList()
+    local from = self.look.whole and px(100) or px(256)
+    self:refresh(0, from, self.W, self.H - Page.NAV - from)
+end
 function Home:refreshStatus() self:refresh(self.W / 3, 0, self.W * 2 / 3, px(110)) end
 
 function Home:tapped(what, arg)
@@ -141,6 +139,7 @@ function Home:tapped(what, arg)
         self:refreshList()
     elseif what == "day" then
         self.picked, self.first = arg, 1
+        self.year, self.month = Store.parse(arg)
         self:refreshList()
     elseif what == "step" then self:turn(arg)
     elseif what == "more" then
@@ -157,6 +156,11 @@ function Home:held(what, arg)
 end
 
 function Home:turn(step)
+    if self.look.step then
+        self.picked, self.first = self.look.step(self, step), 1
+        self.year, self.month = Store.parse(self.picked)
+        return self:refresh()
+    end
     local t = os.date("*t", stamp(self.year, self.month + step, 1))
     self.year, self.month, self.first = t.year, t.month, 1
     local ty, tm = Store.parse(self.today)

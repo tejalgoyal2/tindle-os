@@ -47,7 +47,7 @@ for (const look of looks.filter((_, i) => i % 2 === (part === "pages" ? 0 : 1)))
     for (const page of ["home", "shelves", "habits", "words", "puzzles", "sudoku", "camp", "sunmoon", "letters", "twins", "focus", "music", "claude", "more", "pace", "month", "walls"]) { k.go(page); step(400); fine(`${page}, ${look.id}, ${hour}:00`); }
     k.sleep(); step(200); fine(`asleep, ${look.id}`); k.wake(); step(200);
   }
-  const tones = new Set(k.screen.d); assert.ok(tones.size > 4 || look.id === "quilt", look.id + " has more than black and white");
+  const tones = new Set(k.screen.d); assert.ok(tones.size > 4, look.id + " has more than black and white");
 }
 console.log(`browser Kindle good: every page, ${part}`); process.exit(0);
 }

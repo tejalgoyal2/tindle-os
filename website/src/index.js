@@ -10,6 +10,9 @@ const PIECE = 1024 * 1024;            // books travel in 1 MB pieces
 const ROOM = 800 * 1024 * 1024;       // the free plan stores 1 GB; stop well before it
 const KINDS = /\.(epub|pdf|cbz|cbr|mobi|azw3?|fb2|txt|djvu|docx|rtf|html?)$/i;
 
+// This is a mailbox, not a bookcase. A book leaves the moment the Kindle has it, a wallpaper leaves a small copy to
+// look at, and what nobody picks up doesn't stay for ever.
+const WAIT = 30 * 864e5;
 const STAY = 90 * 864e5;              // a browser stays signed in this long after its last visit
 
 const json = (data, status = 200, headers = {}) =>
@@ -140,6 +143,7 @@ export class Box extends DurableObject {
     // Columns added after the first version.
     const has = new Set(this.sql.exec("SELECT name FROM pragma_table_info('book')").toArray().map((c) => c.name));
     for (const c of ["shelf TEXT", "series TEXT", "number REAL", "label TEXT", "why TEXT"]) if (!has.has(c.split(" ")[0])) this.sql.exec(`ALTER TABLE book ADD COLUMN ${c}`);
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('picture') WHERE name = 'kept'").toArray().length) this.sql.exec("ALTER TABLE picture ADD COLUMN kept INTEGER"); // 1: the real one is on the Kindle, and only a small copy is here
   }
 
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
@@ -229,7 +233,7 @@ export class Box extends DurableObject {
       if (a === "kindle" && me.who === "kindle") {
         if (did("POST", "kindle", "sync")) return await this.kindleSync(request, me);
         if (did("GET", "kindle", "books")) return d === "cover" ? this.sendCover(c) : this.sendBook(c);
-        if (did("GET", "kindle", "pictures")) return this.sendPicture(c);
+        if (did("GET", "kindle", "pictures")) return this.sendPicture(c, true);
         // Wallpapers kept or removed on the Kindle itself.
         if (did("PUT", "kindle", "pictures")) return HEX16.test(c ?? "") ? await this.addPicture(request, url, c) : no(400, "That's no wallpaper.");
         if (did("DELETE", "kindle", "pictures")) { this.sql.exec("DELETE FROM picture WHERE id = ?", c ?? ""); return json({}); }
@@ -291,6 +295,7 @@ export class Box extends DurableObject {
       return no(404, "Nothing here.");
     } catch (e) {
       if (e instanceof SyntaxError) return no(400, "That didn't look right.");
+      if (/SQLITE_FULL/.test(e?.message)) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
       console.error(e);
       return no(500, "Something broke.");
     }
@@ -409,7 +414,7 @@ export class Box extends DurableObject {
       room: { used: this.waiting(), most: ROOM },
       music: music.linked(this),
       usage: this.note("usage"),
-      pictures: this.sql.exec("SELECT id, name, size, at FROM picture ORDER BY at DESC").toArray(),
+      pictures: this.sql.exec("SELECT id, name, size, at, kept FROM picture ORDER BY at DESC").toArray(),
       device: this.note("device"),
       power: this.note("power") ?? [],
       covers: this.sql.exec("SELECT substr(book, 3) AS id FROM cover WHERE book LIKE 'b:%'").toArray().map((c) => c.id),
@@ -441,7 +446,7 @@ export class Box extends DurableObject {
       this.powerNow(device.battery, device.since);
     }
     reply.books = this.sql.exec("SELECT id, name, size, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state = 'waiting' ORDER BY series, number, at").toArray();
-    reply.pictures = this.sql.exec("SELECT id, size FROM picture").toArray();
+    reply.pictures = this.sql.exec("SELECT id, size, kept FROM picture").toArray();
     reply.now = Math.floor(Date.now() / 1000); // the right time, and where you are
     if (zone?.turns.length) reply.zone = zone;
     reply.build = APP.build;
@@ -461,10 +466,11 @@ export class Box extends DurableObject {
     this.note("rev", rev);
   }
 
-  // What nobody needs any more: uploads that never finished, the slips of books that arrived long ago,
-  // and calendar events that were taken back a season ago.
+  // What nobody needs any more: uploads that never finished, books nobody fetched in a month, the slips and covers of
+  // the ones that arrived last week (the Kindle has sent its own by then), and calendar events that were taken back
+  // a season ago.
   sweep() {
-    for (const b of this.sql.exec("SELECT id FROM book WHERE (state = 'arriving' AND at < ?) OR (state = 'delivered' AND at < ?)", Date.now() - 36e5, Date.now() - 60 * 864e5).toArray()) this.dropBook(b.id);
+    for (const b of this.sql.exec("SELECT id FROM book WHERE (state = 'arriving' AND at < ?) OR (state = 'delivered' AND at < ?) OR (state = 'waiting' AND at < ?)", Date.now() - 36e5, Date.now() - 7 * 864e5, Date.now() - WAIT).toArray()) this.dropBook(b.id);
     this.sql.exec(`DELETE FROM record WHERE ${under("e")} AND at < ? AND json_extract(data, '$.gone') = 1`, Math.floor(Date.now() / 1000) - 90 * 86400);
   }
 
@@ -601,7 +607,8 @@ export class Box extends DurableObject {
     return new Response(row.data, { headers: { "content-type": png ? "image/png" : "image/jpeg", "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
   }
   sendCover(id) { return this.picture(this.one("SELECT data FROM cover WHERE book = ?", id)); }
-  sendPicture(id) { return this.picture(this.one("SELECT data FROM picture WHERE id = ?", id)); }
+  // The Kindle only ever gets the real one, never the small copy.
+  sendPicture(id, real) { return this.picture(this.one(`SELECT data FROM picture WHERE id = ?${real ? " AND kept IS NULL" : ""}`, id)); }
 
   // Only real pictures get stored, whatever the sender calls them.
   async pictureFrom(request, most) {
@@ -633,10 +640,13 @@ export class Box extends DurableObject {
     return json({});
   }
   async addPicture(request, url, id) {
-    const data = await this.pictureFrom(request, 19e5);
+    // From the Kindle: `small` says how big the real one is, which stays there. This is what's shown here from now on.
+    const real = id ? Number(url.searchParams.get("small")) : 0, small = Number.isInteger(real) && real > 0;
+    const data = await this.pictureFrom(request, small ? 3e5 : 19e5);
     if (!data) return no(400, "That picture is too big or isn't a picture.");
+    if (small && this.one("SELECT 1 FROM picture WHERE id = ?", id)) { this.sql.exec("UPDATE picture SET data = ?, size = ?, kept = 1 WHERE id = ?", data, real, id); return json({}); }
     if (this.one("SELECT COUNT(*) AS n FROM picture WHERE id <> ?", id ?? "").n >= 100) return no(507, "That's a hundred wallpapers. Remove one first.");
-    this.sql.exec("INSERT OR REPLACE INTO picture VALUES (?, ?, ?, ?, ?)", id ?? token().slice(0, 16), (url.searchParams.get("name") ?? "").slice(0, 100), data.byteLength, Date.now(), data);
+    this.sql.exec("INSERT OR REPLACE INTO picture (id, name, size, at, data, kept) VALUES (?, ?, ?, ?, ?, ?)", id ?? token().slice(0, 16), (url.searchParams.get("name") ?? "").slice(0, 100), small ? real : data.byteLength, Date.now(), data, small ? 1 : null);
     return json(id ? {} : this.about());
   }
 

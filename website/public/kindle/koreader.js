@@ -164,7 +164,7 @@ export function koreader(o) {
     scheduleIn: (_, s, f) => { const id = o.later(() => { timers.delete(f); safely(f); }, s * 1000); timers.set(f, id); },
     unschedule: (_, f) => { if (timers.has(f)) { o.never(timers.get(f)); timers.delete(f); } },
     nextTick: (_, f) => { UI.scheduleIn(UI, 0, f); },
-    broadcastEvent: (_, e) => { if (e.handler === "onToggleNightMode") { night = !night; G.G_reader_settings.data.put("night_mode", night); UI.setDirty(UI, null, "full"); } else if (e.handler === "onExit") o.say?.("leave"); },
+    broadcastEvent: (_, e) => { if (e.handler === "onToggleNightMode") { night = !night; G.G_reader_settings.data.put("night_mode", night); UI.setDirty(UI, null, "full"); } else if (e.handler === "onExit") o.say?.("leave"); else if (e.handler === "onRestart") o.restart?.(); },
     getTopmostVisibleWidget: () => stack[stack.length - 1], getRefreshRate: () => rate, setRefreshRate: (_, n) => { rate = n; },
     suspend: () => sleep(), restartKOReader: () => o.restart?.(), quit: (_, how) => (how === 85 ? o.restart?.() : o.say?.("leave")),
     askForPowerOff: () => UI.show(UI, new Dialog({ text: "Turn the Kindle off?", buttons: [["Cancel"], ["Turn off", () => sleep()]] })),
@@ -248,7 +248,7 @@ export function koreader(o) {
   // Wi-Fi here is only a switch that takes its time, like the real one.
   let wifiBusy = false;
   const link = new Host({
-    wifi: () => [wifi, wifiBusy], held: false, down: nothing, up: (then) => { UI.scheduleIn(UI, 0.7, () => then(true)); },
+    wifi: () => [wifi, wifiBusy], held: false, down: nothing, lookout: nothing, away: () => { wifi = wifiBusy = false; }, up: (then) => { UI.scheduleIn(UI, 0.7, () => then(true)); },
     toggle: () => { if (wifiBusy) return false; wifi = !wifi; wifiBusy = true; UI.scheduleIn(UI, 1.2, () => { wifiBusy = false; link.heard?.(); }); return true; },
   });
   shims["tindle/link"] = link;

@@ -1,14 +1,10 @@
 [
-  { "id": "moons", "title": "Moons", "says": "Every day under the moon it really has. Asleep, the whole month is a ring." },
+  { "id": "tearoff", "title": "Tear-off", "says": "A calendar pad on the wall, one big sheet for the day. It gets thinner as the year goes by." },
+  { "id": "week", "title": "Week", "says": "Only this week, with room to write. What's on, what's done and how long you read." },
+  { "id": "shelf", "title": "Shelf", "says": "Every day is a book. The longer you read, the thicker it is." },
+  { "id": "playbook", "title": "Playbook", "says": "A coach's board. Read two days in a row and that's a pass. Today you have the ball." },
+  { "id": "crossword", "title": "Crossword", "says": "A letter for every day that goes by. When the month is over, it says something." },
+  { "id": "rooftops", "title": "Rooftops", "says": "A street of houses, built one a day. The cat knows which one is today." },
   { "id": "manga", "title": "Manga", "says": "Every week is a slanted panel, and today is where the action is." },
-  { "id": "metro", "title": "Metro", "says": "The month as a transit map: a line for every week, a stop for every day." },
-  { "id": "plum", "title": "Plum", "says": "An ink painting. One blossom opens for every day that goes by." },
-  { "id": "pulse", "title": "Pulse", "says": "Fine lines that rise on the days you read." },
-  { "id": "sea", "title": "Sea", "says": "A row of waves for every week, and a small boat on today." },
-  { "id": "rooftops", "title": "Rooftops", "says": "A quiet street of roofs for every week. The cat knows which one is today." },
-  { "id": "clouds", "title": "Clouds", "says": "Weeks of cloud with the mountains sticking out, and a balloon over today." },
-  { "id": "terraces", "title": "Terraces", "says": "A step of still water for every week, and somebody walking along the banks." },
-  { "id": "garden", "title": "Garden", "says": "Sand raked once for every week, around a few old stones." },
-  { "id": "shapes", "title": "Shapes", "says": "A sheet of cut paper for every week, and one round disc for today." },
-  { "id": "quilt", "title": "Quilt", "says": "Every day that's behind you is one more patch sewn on." }
+  { "id": "plum", "title": "Plum", "says": "An ink painting. One blossom opens for every day that goes by." }
 ]

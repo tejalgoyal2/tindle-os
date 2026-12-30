@@ -36,7 +36,7 @@ end
 
 function Focus:compose()
     local W, M, t, left = self.W, self.M, Timer.now()
-    local land = self:land(SKY, "focus", 211, { weeks = 3, low = 330, pitch = 92, tall = 1.1, melt = 60, moon = { 0.78, 190, 52 } })
+    local land = self:land(SKY, "focus", 211, { weeks = 3, low = 330, pitch = 92, tall = 1.1, moon = { 0.78, 190, 52 } })
     local from = self:via()
     if from then self:crumb(from) end
     local work, rest = Timer.plan()

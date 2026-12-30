@@ -87,6 +87,7 @@ local function watch(tries)
         if busy and tries < 26 then watch(tries + 1) return end
         watching = false
         NetworkMgr:queryNetworkState()
+        Safe.call("wifi", Link.lookout)
         changed()
     end)
 end
@@ -94,6 +95,26 @@ local function expect(yes)
     want, since = yes, os.time()
     if not watching then watch(1) end
     changed()
+end
+
+-- Leaving for the Kindle's own system: airplane mode. This is KOReader's own switch, which on a Kindle is that one.
+local flag = require("datastorage"):getDataDir() .. "/tindle/online"
+function Link.away()
+    Link.held, Link.raised, want = {}, false, nil
+    if Device:hasWifiToggle() then NetworkMgr:turnOffWifi() end
+    os.remove(flag)
+end
+-- And if KOReader ever falls over while Wi-Fi is on, nobody is left to do that. So as long as it's on, and only
+-- then, a few words of shell wait next to KOReader and do it instead.
+function Link.lookout()
+    if not (Device:isKindle() or Link.pretend) then return end
+    if not real() then os.remove(flag) return end
+    local f = io.open("/proc/self/stat", "r")
+    local pid = f and f:read("*n")
+    if f then f:close() end
+    if not pid or require("util").readFromFile(flag) == tostring(pid) then return end
+    require("util").writeToFile(tostring(pid), flag, true)
+    os.execute(("(while [ -e '%s' ] && kill -0 %d; do sleep 5; done; [ -e '%s' ] && rm -f '%s' && lipc-set-prop -i com.lab126.wifid enable 0 && lipc-set-prop -i com.lab126.cmd wirelessEnable 0) >/dev/null 2>&1 &"):format(flag, pid, flag, flag))
 end
 
 -- By hand. Not while a sync is using it: that turns it off again by itself.

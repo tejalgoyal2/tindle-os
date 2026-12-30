@@ -1,7 +1,7 @@
 // The land in colour. Its lines come from the Kindle's own code (kindle/still.js), so the same month
 // has the same hills on both. Here it gets colour and weather.
-import { extras, isNight, isPaper, lines } from "./kindle/still.js";
-export { isNight, isPaper };
+import { drawn, isPaper, lines } from "./kindle/still.js";
+export { isPaper };
 const { floor, max, min, sin, exp, sqrt, PI, cos } = Math;
 
 const dice = (seed) => { let s = (seed * 7919 + 104729) % 2147483647; return () => (s = (s * 48271) % 2147483647) / 2147483647; };
@@ -23,20 +23,10 @@ const SKY = {
 const LAND = { winter: ["#9db4c6", "#35566f", "#234052"], spring: ["#a5c3ae", "#3f7a5c", "#2c5a45"], summer: ["#93bd94", "#2b6b4a", "#1f4f38"], autumn: ["#d3b08a", "#99532f", "#6b3820"] };
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), css = (c, a = 1) => `rgb(${c.map((v) => Math.round(v)).join(" ")} / ${a})`;
 
-Object.assign(LAND, { sea: ["#9fc3cf", "#1f5a75", "#17394a"], rooftops: ["#c3b0ab", "#96584a", "#4f3330"], clouds: ["#a9bdd6", "#8fa9c9", "#2d4763"], quilt: ["#c9b3bb", "#8a4f66", "#56314a"],
-  terraces: ["#b3cbb0", "#4f7f58", "#2c4a34"], garden: ["#b9c9b0", "#a8a08c", "#55544a"], shapes: ["#dcc3ae", "#b0644c", "#4d4252"] });
-const CUT = ["#efe3d3", "#c98f74", "#a9b7a4", "#e3c9a4", "#8fa3ad", "#e8d5c8"].map(rgb); // the papers of Shapes, nearest first
 // How a week's hill is coloured: along its edge, and deeper down.
-function pair(o, near) {
-  const c = o.colours, dark = o.hour === "night" || o.hour === "dusk";
-  if (o.look === "clouds") return [mix(c.low, [255, 255, 255], dark ? 0.62 : 0.86), mix(mix(c.low, c.near, dark ? 0.75 : 0.55), c.paper, 0.12 * near)];
-  if (o.look === "terraces") return [mix(c.low, mix(c.far, c.near, near ** 0.8), 0.8), mix(c.low, [255, 255, 255], dark ? 0.05 : 0.25)]; // still water, all sky
-  if (o.look === "garden") { const sand = mix(mix([246, 241, 231], c.low, dark ? 0.55 : 0.15), c.near, 0.08 * near); return [mix(sand, c.near, 0.22), sand]; }
-  if (o.look === "shapes") { const flat = mix(CUT[Math.round((1 - near) * (o.weeks - 1)) % CUT.length], c.low, dark ? 0.45 : 0.12); return [flat, flat]; }
-  return [mix(c.far, c.near, near ** 0.8), mix(c.haze, c.paper, near ** 0.6)];
-}
-export function colours(hour, month, paper, look) {
-  const [top, low, cast, much, ink] = SKY[hour], [far, near, tree] = LAND[LAND[look] ? look : seasonOf(month)].map(rgb), c = rgb(cast), p = rgb(paper);
+const pair = (c, near) => [mix(c.far, c.near, near ** 0.8), mix(c.haze, c.paper, near ** 0.6)];
+export function colours(hour, month, paper) {
+  const [top, low, cast, much, ink] = SKY[hour], [far, near, tree] = LAND[seasonOf(month)].map(rgb), c = rgb(cast), p = rgb(paper);
   return { top: rgb(top), low: rgb(low), far: mix(far, c, much + 0.15), near: mix(near, c, much * 0.35), tree: p[0] < 90 ? mix(tree, mix(far, c, 0.2), 0.55) : mix(tree, c, much * 0.2), haze: mix(rgb(low), far, 0.12), paper: p, ink };
 }
 
@@ -46,8 +36,7 @@ const SEAS = [[-0.35, -0.38, 0.42], [0.12, -0.42, 0.3], [0.42, -0.12, 0.3], [-0.
 export function paint(canvas, o) {
   o.look ??= "valley";
   const dpr = min(2, devicePixelRatio || 1), c = o.colours, x = canvas.getContext("2d"), { far, weeks } = shape(o);
-  const big = () => extras({ ...o, W: o.W * dpr, H: o.H * dpr, k: o.k * dpr, side: (o.side ?? 0) * dpr, first: o.first * dpr, pitch: o.pitch * dpr });
-  if (isPaper(o.look)) { flat(canvas, big(), c); return weeks; }
+  if (isPaper(o.look)) { flat(canvas, drawn({ ...o, W: o.W * dpr, H: o.H * dpr, k: o.k * dpr, side: (o.side ?? 0) * dpr, first: o.first * dpr, pitch: o.pitch * dpr }), c); return weeks; }
   const dark = o.hour === "night" || o.hour === "dusk";
   canvas.width = Math.round(o.W * dpr); canvas.height = Math.round(o.H * dpr);
   x.scale(dpr, dpr);
@@ -72,18 +61,17 @@ export function paint(canvas, o) {
       x.restore();
     }
   }
-  const hill = (line, tone, mist, sink, stop, snow, foam) => {
+  const hill = (line, tone, mist, sink, stop, snow) => {
     const deep = max(8, Math.ceil(stop)), strip = document.createElement("canvas"); strip.width = 1; strip.height = deep;
     const s = strip.getContext("2d");
-    for (let d = 0; d < deep; d++) { const e = d * sink, g = 0.55 * exp(-e) + 0.45 * exp(-e * e * 0.28); let v = mix(mist, tone, g); if (snow && d < snow) v = mix(v, dark ? mix(c.low, [255, 255, 255], 0.45) : [255, 255, 255], (dark ? 0.6 : 0.75) * (1 - d / snow)); if (foam && d < foam) v = mix(v, [255, 255, 255], 0.8); s.fillStyle = css(v); s.fillRect(0, d, 1, 1); }
+    for (let d = 0; d < deep; d++) { const e = d * sink, g = 0.55 * exp(-e) + 0.45 * exp(-e * e * 0.28); let v = mix(mist, tone, g); if (snow && d < snow) v = mix(v, dark ? mix(c.low, [255, 255, 255], 0.45) : [255, 255, 255], (dark ? 0.6 : 0.75) * (1 - d / snow)); s.fillStyle = css(v); s.fillRect(0, d, 1, 1); }
     const step = 1 / dpr;
     for (let X = 0; X < o.W; X += step) { const y = line(X); x.drawImage(strip, 0, 0, 1, deep, X, y, step + 0.05, deep); }
   };
   const k = o.k;
   hill(far[0], mix(c.haze, c.far, 0.5), mix(c.haze, c.low, 0.6), 1 / (120 * k), 330 * k * (o.tall ?? 1) + 60, o.cold && 46 * k);
   hill(far[1], mix(c.haze, c.far, 0.85), c.haze, 1 / (90 * k), 260 * k * (o.tall ?? 1) + 60);
-  weeks.forEach((line, i) => { const near = o.weeks > 1 ? i / (o.weeks - 1) : 1, last = i === o.weeks - 1, [tone, mist] = pair(o, near); hill(line, tone, last && o.look !== "clouds" ? c.paper : mist, 1 / ((46 + 6 * near) * k), last ? o.H : o.pitch + 60 * k, 0, o.look === "sea" ? (3 + 3 * near) * k : 0); });
-  over(canvas, big(), o);
+  weeks.forEach((line, i) => { const near = o.weeks > 1 ? i / (o.weeks - 1) : 1, last = i === o.weeks - 1, [tone, mist] = pair(c, near); hill(line, tone, last ? c.paper : mist, 1 / ((46 + 6 * near) * k), last ? o.H : o.pitch + 60 * k); });
   const melt = x.createLinearGradient(0, o.H - 60 * k, 0, o.H); melt.addColorStop(0, css(c.paper, 0)); melt.addColorStop(1, css(c.paper));
   x.fillStyle = melt; x.fillRect(0, o.H - 60 * k, o.W, 60 * k + 1);
   return weeks;
@@ -97,16 +85,6 @@ function flat(canvas, { W, H, tone }, c) {
   for (let i = 0; i < tone.length; i++) out[i] = map[tone[i]];
   x.putImageData(d, 0, 0);
 }
-// Chimneys and the like, laid over the painted hills.
-function over(canvas, e, o) {
-  if (!e?.cover) return;
-  const c = document.createElement("canvas"), x = c.getContext("2d"), d = x.createImageData(e.W, e.H), dark = o.hour === "night" || o.hour === "dusk", light = o.look === "rooftops" ? o.colours.far : mix([255, 255, 255], o.colours.low, dark ? 0.5 : 0.2); // chimneys stay the roof's colour
-  c.width = e.W; c.height = e.H;
-  for (let i = 0; i < e.tone.length; i++) if (e.cover[i]) { const t = mix(o.colours.tree, light, e.tone[i] / 255), j = i * 4; d.data[j] = t[0]; d.data[j + 1] = t[1]; d.data[j + 2] = t[2]; d.data[j + 3] = e.cover[i]; }
-  x.putImageData(d, 0, 0);
-  const to = canvas.getContext("2d"); to.save(); to.setTransform(1, 0, 0, 1, 0, 0); to.drawImage(c, 0, 0); to.restore();
-}
-
 // Weather, very lightly: snow, petals, fireflies or leaves. Stops when nobody can see it.
 export function weather(canvas, get) {
   const bits = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), v: 0.4 + Math.random(), s: Math.random() * 6 }));

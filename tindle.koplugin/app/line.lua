@@ -38,7 +38,7 @@ end
 -- Where the time goes: the corner, or beside its fold when the page is marked.
 local function edge(bb, ui, px)
     local fold = ui and ui.view and ui.view.dogear_visible and (ui.view.dogear and tonumber(ui.view.dogear.dogear_size) or px(80)) or 0
-    return bb:getWidth() - fold - px(20)
+    return bb:getWidth() - fold - px(14)
 end
 -- The time on its bit of white. Gives back where it begins.
 local function time(bb, ui)

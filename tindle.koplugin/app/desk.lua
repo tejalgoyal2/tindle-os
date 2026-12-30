@@ -60,9 +60,10 @@ end
 
 function Desk:compose()
     local wide = self.side ~= 0
-    local land = Sleep.valley(self, "desk", px(wide and 640 or 850))
+    -- The mountains stay below what's written.
+    local land = Sleep.valley(self, "desk", px(wide and 700 or 850), nil, { tall = wide and 0.55 or 1, quiet = px(600), moon_x = math.floor(self.W * (wide and 0.85 or 0.76)), moon_y = px(wide and 330 or 690), moon_r = px(wide and 72 or 58) })
     local ink = Scene.ink(land.hour, land.look)
-    self:text((Page.clock(os.date("%H:%M")):gsub(" .m$", "")), self.M - px(14), px(wide and 340 or 400), wide and 330 or 380, { face = "display", color = ink })
+    self:text((Page.clock(os.date("%H:%M")):gsub(" .M$", "")), self.M - px(14), px(wide and 340 or 400), wide and 330 or 380, { face = "display", color = ink })
     self:text((os.date("%A %d %B"):gsub(" 0", " ")), self.M, px(wide and 430 or 500), 54, { color = ink })
     local today, now, next_up, left = Store.today(), os.date("%H:%M"), nil, 0
     for _i, t in ipairs(Store.list(today)) do

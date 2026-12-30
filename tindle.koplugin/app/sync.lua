@@ -68,6 +68,8 @@ end
 function Sync.look(site, reply, wanted)
     for _, c in ipairs(reply.changes or {}) do if c.key == "s:calendar" and type(c.data) == "table" then wanted = c.data.look end end
     local Looks, sha = require("tindle/looks"), type(reply.looks) == "table" and wanted and reply.looks[wanted]
+    -- The website doesn't have that one any more: back to the valley.
+    if type(reply.looks) == "table" and next(reply.looks) and wanted and not Looks.isOwn(wanted) and not sha then reply.look_gone = wanted return end
     if not sha or not wanted:match("^%w+$") or util.readFromFile(Looks.dir(wanted) .. "/sha") == sha then return end
     local code, body = Link.call("GET", site.url .. "/api/kindle/look/" .. wanted, site.key)
     if code ~= 200 or require("ffi/sha2").sha256(body) ~= sha then return nil, "the look " .. wanted .. " didn't arrive whole" end
@@ -98,16 +100,38 @@ function Sync.fronts(site, reply)
     end
 end
 
+-- A small copy of a wallpaper, for the website to show. The real one only lives here.
+local function little(file)
+    local Art = require("tindle/art")
+    local bb = Art.open(file)
+    if not bb then return end
+    local w = math.min(480, bb:getWidth())
+    local small = require("ui/renderimage"):scaleBlitBuffer(bb, w, math.floor(bb:getHeight() * w / bb:getWidth() + 0.5), true)
+    local out = Art.dir("tmp") .. "little.jpg"
+    os.remove(out)
+    small:writeToFile(out, "jpg", 80, true)
+    small:free()
+    local bytes = util.readFromFile(out, "rb")
+    os.remove(out)
+    return bytes
+end
+local function show(site, id, name)
+    local file = require("tindle/art").dir("walls") .. id
+    local size = lfs.attributes(file, "size")
+    local ok, bytes = pcall(little, file)
+    if not size or not ok or not bytes then return end
+    return Link.call("PUT", site.url .. "/api/kindle/pictures/" .. id .. "?small=" .. size .. "&name=" .. tostring(name or ""):gsub("[^%w]", function(c) return ("%%%02X"):format(c:byte()) end), site.key, bytes)
+end
+
 -- Wallpapers you kept or removed on the Kindle. Gives back the ones the website knows about now, and the ones
 -- it won't have (too big, or a hundred already): those stay on the Kindle only and aren't sent again. The
 -- others wait for the next time.
 local function walls(site, new, gone)
     local dir, told, refused = require("tindle/art").dir("walls"), {}, {}
     for id, name in pairs(new) do if name then
-        local bytes = util.readFromFile(dir .. id, "rb")
-        local at = site.url .. "/api/kindle/pictures/" .. id .. "?name=" .. tostring(name):gsub("[^%w]", function(c) return ("%%%02X"):format(c:byte()) end)
-        local code = bytes and Link.call("PUT", at, site.key, bytes)
-        if not bytes or code == 200 then told[#told + 1] = id elseif code == 400 or code == 507 then refused[#refused + 1] = id end
+        local there = lfs.attributes(dir .. id, "mode") == "file"
+        local code = there and show(site, id, name)
+        if not there or code == 200 then told[#told + 1] = id elseif code == 400 or code == 507 then refused[#refused + 1] = id end
     end end
     for id in pairs(gone) do if Link.call("DELETE", site.url .. "/api/kindle/pictures/" .. id, site.key) == 200 then told[#told + 1] = id end end
     return { told = told, refused = refused }
@@ -146,7 +170,15 @@ local function work(site, body, covers, wanted, tell, again)
     for id in pairs(new) do keep[id] = true end -- kept here a moment ago; it may not have got through
     for _, p in ipairs(reply.pictures or {}) do
         keep[p.id] = true
-        if not gone[p.id] and lfs.attributes(dir .. p.id, "size") ~= p.size then fetch(site.url .. "/api/kindle/pictures/" .. p.id, site.key, dir .. p.id, p.size) end
+        if not gone[p.id] then
+            local here = lfs.attributes(dir .. p.id, "size") == p.size
+            if p.kept == 1 then -- the website only has the small copy. When the real one is gone, so is that
+                if not lfs.attributes(dir .. p.id, "mode") and not new[p.id] then Link.call("DELETE", site.url .. "/api/kindle/pictures/" .. p.id, site.key) end
+            else
+                here = here or fetch(site.url .. "/api/kindle/pictures/" .. p.id, site.key, dir .. p.id, p.size)
+                if here then show(site, p.id) end -- it's safely here, so there the small one will do
+            end
+        end
     end
     if reply.pictures then
         for name in lfs.dir(dir) do if name:sub(1, 1) ~= "." and not keep[name] and not name:match("%.part$") and (lfs.attributes(dir .. name, "modification") or 0) < begun then os.remove(dir .. name) end end
@@ -157,7 +189,8 @@ local function work(site, body, covers, wanted, tell, again)
     if not ok or why then reply.trouble = tostring(ok and why or look) end
     local build = reply.build
     reply.build = nil
-    if build and build > on.n and not again then
+    local bad = util.readFromFile(on.builds .. "/bad") or "" -- one that wouldn't start here isn't fetched twice
+    if build and build > on.n and not again and not ("\n" .. bad):find("\n" .. build .. "\n", 1, true) then
         tell("update")
         local why_not
         reply.build, why_not = Sync.stage(site, build)

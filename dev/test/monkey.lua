@@ -115,7 +115,7 @@ local function act()
     elseif r <= 97 then cast(UIManager, Event:new("Suspend")); cast(UIManager, Event:new("Resume"))
     elseif r == 98 and random(2) == 1 then -- another look, as if it came with a sync
         local ok, Store = pcall(require, "tindle/store")
-        if ok and Store.file then Store.put("s", "calendar", { look = ({ "valley", "notebook", "sea", "rooftops", "clouds", "quilt", "terraces", "garden", "shapes", "gone" })[random(10)], trees = random(2) == 1 }); if w and w.place and w.refresh then w:refresh() end end
+        if ok and Store.file then Store.put("s", "calendar", { look = ({ "valley", "notebook", "rooftops", "tearoff", "week", "shelf", "playbook", "crossword", "manga", "gone" })[random(10)], trees = random(2) == 1 }); if w and w.place and w.refresh then w:refresh() end end
     elseif r == 98 and random(3) == 1 then -- a timer that's over now
         local Timer, Store = require("tindle/timer"), require("tindle/store")
         local t = Timer.now()

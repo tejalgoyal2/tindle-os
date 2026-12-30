@@ -13,9 +13,8 @@ function lua() {
   return (made = { Scene: k.G.require("tindle/scene"), Looks: k.G.require("tindle/looks"), BB: k.G.require("ffi/blitbuffer") });
 }
 const plain = (o) => toLua({ W: o.W, M: o.side ?? 0, H: o.H, k: o.k, look: o.look, year: o.year, month: o.month, weeks: o.weeks, first: o.first, pitch: o.pitch, tall: o.tall ?? 1, hour: o.hour, lead: o.lead, days: o.days, upto: o.upto, now: o.now });
-// Drawn on black, with light writing?
-export const isNight = (look) => get(lua().Looks, "get")(look).raw("ink") === 255;
-export const isPaper = (look) => get(lua().Looks, "get")(look).raw("paper") === true;
+// Ink on paper? Everything but the valley, which has its colours here.
+export const isPaper = (look) => get(lua().Looks, "get")(look).raw("colour") !== true;
 
 // { far: [height by column, ...], weeks: [...] }
 export function lines(o) {
@@ -24,17 +23,12 @@ export function lines(o) {
   return { far: far.a.map((p) => p.a), weeks: weeks.a.map((p) => p.a) };
 }
 
-// What a look draws besides its hills: how dark, and how much of the pixel it covers. Drawn once on
-// white and once on black; the difference between the two says how see-through it is.
-export function extras(o) {
-  const { Looks, Scene, BB } = lua(), look = get(Looks, "get")(o.look), paper = look.raw("paper"), draw = look.raw(paper ? "paint" : "after");
-  if (!draw) return null;
+// The page as such a look draws it: how light every pixel is.
+export function drawn(o) {
+  const { Looks, Scene, BB } = lua();
   size.W = 1264 * o.k;
-  const t = plain(o), { v: [far, weeks] } = get(Scene, "shape")(t), W = Math.floor(o.W), H = Math.floor(o.H);
-  const on = (grey) => { const bb = BB.new(W, H); bb.d.fill(grey); if (paper) draw(bb, t, weeks); else draw(bb, t, far, weeks, o.k); return bb.d; };
-  const white = on(255);
-  if (paper) return { paper: true, W, H, tone: white };
-  const black = on(0), tone = new Uint8Array(W * H), cover = new Uint8Array(W * H);
-  for (let i = 0; i < tone.length; i++) { const a = 255 - (white[i] - black[i]); cover[i] = a; tone[i] = a ? Math.min(255, (black[i] * 255) / a) : 0; }
-  return { W, H, tone, cover };
+  const t = plain(o), { v: [far, weeks] } = get(Scene, "shape")(t), W = Math.floor(o.W), H = Math.floor(o.H), bb = BB.new(W, H);
+  bb.d.fill(255);
+  get(get(Looks, "get")(o.look), "paint")(bb, t, weeks, far);
+  return { W, H, tone: bb.d };
 }

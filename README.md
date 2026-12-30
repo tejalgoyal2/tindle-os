@@ -2,7 +2,7 @@
 
 Tindle OS is a home for a jailbroken Kindle: your month, your books, your habits and a few small things to do, all in 16 greys. It runs as a KOReader plugin, and you can add your own private website that syncs with it.
 
-![The homepage: fourteen looks for the month, and a Kindle you can tap](docs/tindle.png)
+![The homepage: ten looks for the month, and a Kindle you can tap](docs/tindle.png)
 
 ## Try it
 
@@ -19,7 +19,7 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 - **Puzzles:** Sudoku, Campsite, Day and night, Five letters and Pairs. Made on the Kindle, with hints that explain themselves, and a new one each day.
 - **Focus, Music, Claude:** a focus timer, buttons for Spotify playing somewhere else, and how much of your Claude plan is used. Any extra page can be moved or switched off.
 - **System:** the right time even where time zones changed, a battery estimate that says what it is made of, memory, and what takes up storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
-- **Looks:** two on the Kindle and twelve more on the website, sleep screens that never show your to-dos, and a desk clock.
+- **Looks:** two on the Kindle and eight more on the website: a tear-off pad, a week planner, a bookshelf, a crossword and others. Also sleep screens that never show your to-dos, and a desk clock.
 - **Updates over Wi-Fi:** if a new version can't start, the last one that worked comes back.
 
 ## What you need

@@ -71,7 +71,7 @@ function Guard.doors()
             on.doors[name] = on.doors[name] or Menu.exitOrRestart
             Menu.exitOrRestart = function(...)
                 on.leaving = true
-                if on.goodbye then on.goodbye() end
+                if on.goodbye then on.goodbye(on.again) end
                 return on.doors[name](...)
             end
         end
@@ -109,7 +109,11 @@ function Guard.install()
     -- Somebody really asked to leave: Guard.renew has to know.
     local cast, leaving = UIManager.broadcastEvent, { onExit = true, onRestart = true, onPowerOff = true, onReboot = true, onClose = true }
     UIManager.broadcastEvent = function(self, event, ...)
-        if event and leaving[event.handler] then on.leaving = true end
+        if event and leaving[event.handler] then
+            on.leaving, on.again = true, event.handler == "onRestart"
+            -- These two don't pass a menu, and the Kindle's own system is what comes up after them.
+            if (event.handler == "onPowerOff" or event.handler == "onReboot") and on.goodbye then on.goodbye() end
+        end
         return cast(self, event, ...)
     end
     -- Timers: the one that failed is already gone, so carry on with the others. The loop above has

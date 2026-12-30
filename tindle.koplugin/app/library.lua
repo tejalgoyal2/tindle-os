@@ -316,9 +316,9 @@ end
 
 -- Covers the website hasn't seen, a few per sync: up to six of each manga, one for each book.
 function Library.toShare()
-    local lib, shared, out = Library.scan(), Store.file:readSetting("shared", {}), {}
+    local lib, shared, out, twice = Library.scan(), Store.file:readSetting("shared", {}), {}, {}
     local function offer(item)
-        if #out < 30 and not shared[item.id] and lfs.attributes(Library.coverFile(item.id), "mode") == "file" then out[#out + 1] = item.id end
+        if #out < 30 and not shared[item.id] and not twice[item.id] and lfs.attributes(Library.coverFile(item.id), "mode") == "file" then out[#out + 1], twice[item.id] = item.id, true end
     end
     for i = 1, 6 do -- every series' first before anyone's second
         for _, s in ipairs(lib.manga) do if s.items[i] then offer(s.items[i]) end end
