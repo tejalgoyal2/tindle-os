@@ -2,6 +2,7 @@
 -- words as it takes.
 local Device = require("device")
 local UIManager = require("ui/uimanager")
+local Clock = require("tindle/clock")
 local Facts = require("tindle/facts")
 local Features = require("tindle/features")
 local Job = require("tindle/job")
@@ -28,6 +29,8 @@ function Setup:setup()
     if self.what == "storage" then self:measure() elseif self.what == "wireless" then self:bluetooth() end
 end
 function Setup:rows() return pages[self.what](self) end
+-- Wi-Fi was switched, or a sync has something to say: here that's in the rows, not only in the corner.
+function Setup:refreshStatus() if self.what == "wireless" then self:refresh() else Rows.refreshStatus(self) end end
 
 local function flip(kind, name) return function(p) Prefs.set(kind, name, not Prefs.get(kind, name), p.app); p:refresh() end end
 
@@ -42,14 +45,14 @@ function pages.calendar(self)
     return rows
 end
 
--- What stands on a page besides the page, in a book and in a manga alike.
-local SHOWN = { { _("A line on top"), "top" }, { _("Time and page"), "small" }, { _("Nothing"), "off" } }
+-- The time is always in the corner. This is about the line around it.
+local SHOWN = { { _("On"), "top" }, { _("Only the time"), "off" } }
 function pages.reading(self)
     local function save(name) return function(v) Prefs.set("reading", name, v, self.app) end end
     local function now(name) return Prefs.get("reading", name) end
     return {
-        { icon = "i-book", text = _("Books show"), pick = SHOWN, now = now("books"), set = save("books") },
-        { icon = "i-shelves", text = _("Manga show"), pick = SHOWN, now = now("manga"), set = save("manga") },
+        { icon = "i-book", text = _("Line on top of books"), pick = SHOWN, now = now("books"), set = save("books") },
+        { icon = "i-shelves", text = _("Line on top of manga"), pick = SHOWN, now = now("manga"), set = save("manga") },
         { icon = "i-turn", text = _("Manga turns"), pick = { { _("Right to left"), true }, { _("Left to right"), false } }, now = (Store.settings.manga or {}).rtl ~= false, set = function(v) Prefs.share("manga", "rtl", v) end },
         { icon = "i-right", text = _("Next page in books"), pick = { { _("Tap right"), "normal" }, { _("Tap left"), "swapped" } }, now = now("sides"), set = save("sides") },
         { icon = "i-refresh", text = _("Clean the screen every"), pick = { { _("page"), 1 }, { _("6 pages"), 6 }, { _("12 pages"), 12 }, { _("30 pages"), 30 } }, now = now("clean"), set = save("clean") },
@@ -74,11 +77,13 @@ function pages.screen(self)
         if show ~= "cover" and not (show == "walls" and pinned) then add{ text = _("See the next one"), note = _("It changes each time the Kindle falls asleep."), go = function(p) p.app:peek() end } end
         add{ icon = "i-picture", text = _("Wallpapers"), value = show == "walls" and pinned and _("Always the same one") or tostring(#Sleep.walls()), go = function(p) p.app:go("walls") end }
     else add{ icon = "i-moon", text = _("While asleep"), note = _("This Kindle shows Amazon's adverts. Tindle can't change that.") } end
-    add{ icon = "i-clock", text = _("Fall asleep after"), pick = { { _("5 min"), 300 }, { _("10 min"), 600 }, { _("15 min"), 900 }, { _("30 min"), 1800 }, { _("1 hour"), 3600 } }, now = Prefs.get("sleep", "after"), set = function(v) Prefs.set("sleep", "after", v, self.app) end }
+    add{ icon = "i-clock", text = _("Fall asleep after"), pick = { { _("2 min"), 120 }, { _("5 min"), 300 }, { _("10 min"), 600 }, { _("15 min"), 900 }, { _("30 min"), 1800 } }, now = Prefs.get("sleep", "after"), set = function(v) Prefs.set("sleep", "after", v, self.app) end }
     if Light.warms() then
         add{ icon = "i-warm", text = _("Warmer in the evening"), pick = { { _("Off"), 0 }, { "2", 2 }, { "4", 4 }, { "6", 6 }, { "8", 8 }, { "10", 10 } }, now = tonumber(light.evening) or 0, set = function(v) Prefs.share("light", "evening", v); Light.evening() end }
         if (tonumber(light.evening) or 0) > 0 then
-            add{ text = _("From"), pick = { { Page.clock("18:00"), 18 }, { Page.clock("19:00"), 19 }, { Page.clock("20:00"), 20 }, { Page.clock("21:00"), 21 }, { Page.clock("22:00"), 22 } }, now = light.from or 20, set = function(v) Prefs.share("light", "from", v); Light.evening() end }
+            local function hours(from, to) local list = {}; for h = from, to do list[#list + 1] = { (Page.clock(h .. ":00"):gsub(":00 ", " ")), h } end return list end
+            add{ text = _("From"), pick = hours(17, 23), now = light.from or 20, set = function(v) Prefs.share("light", "from", v); Light.evening() end }
+            add{ text = _("Until"), pick = hours(5, 9), now = light.till or 7, set = function(v) Prefs.share("light", "till", v); Light.evening() end }
         end
     end
     return rows
@@ -130,10 +135,11 @@ function pages.wireless(self)
     add{ icon = "i-wifi", text = _("Wi-Fi"), value = busy and (up and _("Joining") or _("Turning off")) or nil, note = _("Turns on for a sync, then off again."), on = up, go = function(p) p.app:toggleWifi() end }
     add{ icon = "i-search", text = _("Choose a network"), go = function() app:networks() end }
     if paired then
-        add{ icon = "i-refresh", text = _("Sync now"), value = status, note = _("Also happens once a day by itself."), go = function() app:update(true) end }
+        add{ icon = "i-refresh", text = _("Sync now"), value = status, go = function() app:update(true) end }
+        add{ icon = "i-clock", text = _("By itself"), pick = { { _("Never"), 0 }, { _("Once a day"), 1 }, { _("Every few hours"), 4 } }, now = Prefs.get("sync", "auto"), set = function(v) Prefs.set("sync", "auto", v, app) end }
         add{ icon = "i-globe", text = _("Website"), value = Sync.settings().url:gsub("^https?://", "") }
     end
-    add{ icon = "i-plus", text = paired and _("Connect another website") or _("Connect your website"), note = _("Its Settings show a code. Type it here."), go = function() app:connect() end }
+    add{ icon = "i-plus", text = paired and _("Connect another website") or _("Connect your website"), note = _("It shows you a code. Type it here."), go = function() app:connect() end }
     if blue then add{ icon = "i-bluetooth", text = _("Bluetooth"), note = _("For a page-turner remote. Off saves battery."), on = blue > 0, go = function(p) local yes = blue == 0; blue = yes and 1 or 0; p:refresh(); p:bluetooth(yes) end } end
     return rows
 end
@@ -144,7 +150,6 @@ function pages.power(self)
         { icon = "i-moon", text = _("Sleep"), go = function() UIManager:suspend() end },
         { icon = "i-refresh", text = _("Restart Tindle"), note = _("If something feels stuck. Nothing is lost."), go = function() app:sure(_("Restart Tindle? It takes a few seconds."), _("Restart"), function() app:quit(true) end) end },
         { icon = "i-door", text = _("Close Tindle"), note = _("Back to the Kindle's own screen, or to use USB."), go = function() app:leave() end },
-        { icon = "i-power", text = _("Turn off the Kindle"), go = function() app:sure(_("Turn the Kindle off?"), _("Turn off"), function() UIManager:askForPowerOff() end) end },
         { head = _("KOReader, underneath") },
         { icon = "i-folder", text = _("Files"), note = _("The Tindle button there brings you back."), go = function() app:showFiles() end },
         { icon = "i-menu", text = _("All its settings"), note = _("Same button, same way back."), go = function() app:showFiles(true) end },
@@ -207,12 +212,21 @@ local function long(days)
     return hours .. " " .. (hours == 1 and _("hour") or _("hours"))
 end
 
+-- 1.2 and 0.4, but 12
+local function some(n) return n < 9.95 and string.format("%.1f", n):gsub("%.0$", "") or tostring(math.floor(n + 0.5)) end
+
 function pages.system()
     local rows, p = {}, Power.now()
     local function add(r) rows[#rows + 1] = r end
     add{ icon = "i-page", text = _("Tindle OS"), value = _("Version") .. " " .. Facts.version() }
     add{ icon = "i-battery", text = _("Battery"), value = p.full .. "%" .. (p.charging and ", " .. _("charging") or ""), bar = p.full / 100 }
-    add{ text = _("Lasts about"), value = p.days and long(p.days) or _("Still learning") }
+    add{ text = _("Lasts about"), value = p.days and long(p.days) .. (p.reading and p.reading >= 1 and ", " .. some(p.reading) .. " " .. _("h of reading") or "") or _("Still learning, a day or so") }
+    if p.hour or p.asleep then
+        add{ text = _("It uses"), value = (p.hour and some(p.hour) .. "% " .. _("an hour awake") or "") .. (p.hour and p.asleep and ", " or "") .. (p.asleep and some(p.asleep) .. "% " .. _("a day asleep") or ""),
+            note = _("Awake") .. " " .. some(p.up) .. " " .. _("h a day lately. It also counts the minutes before it falls asleep.") }
+    end
+    local moved = Clock.moved()
+    add{ icon = "i-clock", text = _("The clock"), value = Page.clock(os.date("%H:%M")), pick = { { _("An hour back"), -60 }, { _("As it is"), 0 }, { _("An hour ahead"), 60 } }, now = moved, set = function(v) Clock.move(v) end }
     local total, free, own = Facts.memory()
     if total and free then
         add{ icon = "i-chip", text = _("Memory"), value = gb(total - free) .. " " .. _("of") .. " " .. gb(total), bar = (total - free) / total }

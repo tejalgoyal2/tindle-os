@@ -16,8 +16,8 @@ function load() {
     ...Object.entries(FILES).map(([name, file]) => new FontFace(name, `url(${at(`../${file}.woff2`)})`).load().then((f) => document.fonts.add(f))),
     ...Object.entries(art).map(([name, svg]) => {
       const img = new Image(), url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-      img.src = url; pictures.set(name, img);
-      return img.decode().catch(() => pictures.delete(name)).finally(() => URL.revokeObjectURL(url));
+      pictures.set(name, img); // not decode(): that waits for a frame, and a tab in the background never gets one
+      return new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; }).catch(() => pictures.delete(name)).finally(() => URL.revokeObjectURL(url));
     }),
   ]));
 }

@@ -1,11 +1,10 @@
 // Which cover stands for a manga: one of its chapters', or a picture of your own.
-import { make } from "./app.js";
+import { $, api, change, make, plain, state } from "./core.js";
 import { opener } from "./library.js";
 
-const $ = (q, from = document) => from.querySelector(q);
 const same = (s) => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-let state, name = null;
-const manga = () => { const { at: _, ...s } = state.book.s.get("manga") ?? {}; return s; };
+let name = null;
+const manga = () => plain("manga");
 const chosen = () => { const f = manga().fronts; return f && Object.hasOwn(f, name) ? f[name] : null; };
 
 // The covers the website has for a series: the ones the Kindle shared, and ones for chapters sent from here.
@@ -23,7 +22,7 @@ function covers() {
 function save(id) {
   const fronts = { ...manga().fronts };
   if (id) fronts[name] = id; else delete fronts[name];
-  state.put("s:manga", { style: "box", ...manga(), fronts });
+  change("manga", { fronts });
   draw(name);
 }
 
@@ -34,7 +33,7 @@ async function own(file) {
   x.drawImage(img, (400 - img.width * k) / 2, 0, img.width * k, img.height * k);
   img.close();
   const jpeg = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.86)), id = [...crypto.getRandomValues(new Uint8Array(8))].map((n) => n.toString(16).padStart(2, "0")).join("");
-  await state.api("covers/" + id, "PUT", jpeg);
+  await api("covers/" + id, "PUT", jpeg);
   return id;
 }
 
@@ -69,8 +68,7 @@ function draw(series) {
 export const fronts = {
   draw(series) { $("#fronts .problem").textContent = ""; draw(series); },
   again: draw, // the same series, with whatever has arrived since
-  start(s) {
-    state = s;
+  start() {
     const file = $("#fronts input");
     $("#fronts > button").onclick = () => file.click();
     file.onchange = () => { const picked = file.files[0]; file.value = ""; if (picked) take(async () => picked); };

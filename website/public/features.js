@@ -1,68 +1,42 @@
-// What's on the Kindle: each extra in the bottom bar, under More, or off. Then what the ones that
-// are on need: the focus lengths, Spotify, and the Claude usage numbers from your Mac.
-import { make, ago } from "./app.js";
-import { featuresOf } from "./rules.js";
+// What's on the Kindle: each extra in the bottom bar, under More, or off. Then what the ones that are on need: the
+// focus lengths, Spotify, and the Claude usage numbers from your Mac.
+import { $, ago, api, change, make, plain, state, took } from "./core.js";
 import { music } from "./music.js";
+import { pull } from "./parts.js";
+import { featuresOf } from "./rules.js";
 
-const $ = (q, from = document) => from.querySelector(q);
 const FEATURES = [
   ["habits", "Habits", "Two weeks to tick, or your year"],
   ["words", "Words", "Five new words a day"],
-  ["sudoku", "Sudoku", "A new puzzle every day"],
+  ["puzzles", "Puzzles", "Sudoku, Campsite, Day and night, Five letters, Pairs"],
   ["focus", "Focus timer", "Work, then rest"],
   ["music", "Music", "Spotify's buttons"],
   ["claude", "Claude usage", "What's left of your limits"],
 ];
 const WHERE = [["Bottom bar", "bar"], ["Under More", "more"], ["Off", "off"]];
 const nameOf = (id) => FEATURES.find((f) => f[0] === id)[1];
-
-// A titled row of choices, one pressed. `key` keeps the keyboard's place when it is made again.
-export function picks(title, choices, now, pick, key, ...says) {
-  const row = make("div", { className: "picks" }, ...choices.map(([text, v]) => {
-    const b = make("button", { type: "button", textContent: text, onclick: () => pick(v) });
-    b.dataset.f = `${key}.${v}`; b.setAttribute("aria-pressed", v === now);
-    return b;
-  }));
-  row.setAttribute("role", "group"); row.setAttribute("aria-label", title);
-  return make("div", { className: "choice" }, make("h3", { textContent: title }), ...says, row);
-}
-
-// The same in one line, for what has many choices or is rarely touched.
-export function choice(title, choices, now, pick, key) {
-  const list = make("select", { onchange: (e) => pick(choices[e.target.selectedIndex][1]) }, ...choices.map(([text, v]) => make("option", { textContent: text, selected: v === now })));
-  list.dataset.f = key;
-  if (!choices.some(([, v]) => v === now)) list.selectedIndex = -1;
-  return make("label", { className: "line-choice" }, make("span", { textContent: title }), list);
-}
-
-let state, shown, code = "";
+let shown, code = "";
 
 function choose(id, v) {
-  const now = featuresOf(state.book), bar = FEATURES.map((f) => f[0]).filter((k) => now[k] === "bar");
+  const now = featuresOf(state.book), bar = FEATURES.map((f) => f[0]).filter((k) => now[k] === "bar"), patch = { [id]: v };
   let moved = "";
-  if (v === "bar" && now[id] !== "bar" && bar.length >= 3) { const out = bar.at(-1); now[out] = "more"; moved = `${nameOf(out)} moved under More. The bar holds three.`; }
-  now[id] = v;
+  if (v === "bar" && now[id] !== "bar" && bar.length >= 3) { const out = bar.at(-1); patch[out] = "more"; moved = `${nameOf(out)} moved under More. The bar holds three.`; }
   $("#bar-says").textContent = moved;
-  state.put("s:features", now);
-  shown();
+  change("features", { ...now, ...patch }); shown();
 }
 
-const focusOf = () => ({ work: 25, rest: 5, ...state.book.s.get("focus") });
 function focus(on) {
   $("#focus-more").hidden = !on;
   if (!on) return;
-  const { work, rest } = focusOf(), set = (field) => (v) => state.put("s:focus", { work, rest, [field]: v });
-  const minutes = (list) => list.map((n) => [`${n} min`, n]);
-  $("#focus-more").replaceChildren(make("h3", { textContent: "Focus timer" }), choice("Work for", minutes([15, 25, 45, 60]), work, set("work"), "focus.work"), choice("Then rest for", minutes([5, 10, 15]), rest, set("rest"), "focus.rest"));
+  const { work, rest } = { work: 25, rest: 5, ...plain("focus") }, set = (field) => (v) => change("focus", { work, rest, [field]: v }), minutes = (list) => list.map((n) => [`${n} min`, n]);
+  $("#focus-more .sheet").replaceChildren(pull("Work for", minutes([15, 25, 45, 60]), work, set("work"), "focus.work"), pull("Then rest for", minutes([5, 10, 15]), rest, set("rest"), "focus.rest"));
 }
 
 const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const seconds = (s) => new Date(s * 1000);
 function limit(title, l) {
   if (!Number.isFinite(l?.used)) return null;
-  const used = Math.min(100, Math.max(0, Math.round(l.used))), bar = make("progress", { max: 100, value: used });
-  bar.setAttribute("aria-label", `${title}: ${used}% used`);
-  const over = l.resets && seconds(l.resets), far = over && over - Date.now() > 72e6;
+  const used = Math.min(100, Math.max(0, Math.round(l.used))), bar = make("progress", { max: 100, value: used, ariaLabel: `${title}: ${used}% used` });
+  const over = l.resets && new Date(l.resets * 1000), far = over && over - Date.now() > 72e6;
   const when = !over ? "" : over < Date.now() ? ", started over since" : `, starts over ${far ? over.toLocaleDateString("en", { weekday: "short" }) + " " : ""}at ${over.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })}`;
   return make("div", { className: "limit" }, make("b", { textContent: title }), bar, make("span", { textContent: `${used}%${when}` }));
 }
@@ -72,13 +46,13 @@ function days(list) {
   const by = new Map(list.map((d) => [d.day, d.tokens]));
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() - 6 + i); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; return [d, by.get(k) ?? 0]; });
   const most = Math.max(1, ...week.map((d) => d[1]));
-  const chart = make("ol", { className: "chart" }, ...week.map(([d, n]) => {
-    const bar = make("i"), label = `${d.toLocaleDateString("en", { month: "short", day: "numeric" })}: ${short.format(n)} tokens`;
-    bar.style.height = n ? `${Math.max(4, Math.round((n / most) * 100))}%` : "0";
-    return make("li", { title: label }, make("span", {}, bar), make("small", { textContent: d.toLocaleDateString("en", { weekday: "narrow" }) }), make("b", { textContent: label }));
-  }));
-  chart.setAttribute("aria-label", "Tokens on each of the last 7 days");
-  return make("div", {}, make("p", { className: "quiet", textContent: `Tokens a day, the most ${short.format(most)}` }), chart);
+  return make("div", {}, make("p", { className: "quiet", textContent: `Tokens a day, the most ${short.format(most)}` }),
+    chart("Tokens on each of the last 7 days", week.map(([d, n]) => [n / most, d.toLocaleDateString("en", { weekday: "narrow" }), `${d.toLocaleDateString("en", { month: "short", day: "numeric" })}: ${short.format(n)} tokens`])));
+}
+// Bars side by side: { how high from 0 to 1, what's under it, what it says }.
+export function chart(title, list) {
+  const out = make("ol", { className: "chart", ariaLabel: title }, list.map(([part, under, label]) => { const bar = make("i"); bar.style.height = part ? `${Math.max(4, Math.round(part * 100))}%` : "0"; return make("li", { title: label }, make("span", {}, bar), make("small", { textContent: under }), make("b", { textContent: label })); }));
+  return out;
 }
 function claude(on) {
   $("#claude-more").hidden = !on;
@@ -105,24 +79,22 @@ export const features = {
   says() { const now = featuresOf(state.book), bar = FEATURES.filter((f) => now[f[0]] === "bar").map((f) => f[1]); return bar.length ? bar.join(", ") : "None in the bar"; },
   draw() {
     const now = featuresOf(state.book);
-    $("#features").replaceChildren(...FEATURES.map(([id, name, says]) => { const row = choice(name, WHERE, now[id], (v) => choose(id, v), "on." + id); $("span", row).append(make("small", { textContent: says })); return row; }));
-    focus(now.focus !== "off");
-    music.draw(now.music !== "off");
-    claude(now.claude !== "off");
+    $("#features").replaceChildren(...FEATURES.map(([id, name, says]) => pull(name, WHERE, now[id], (v) => choose(id, v), "on." + id, says)));
+    focus(now.focus !== "off"); music.draw(now.music !== "off"); claude(now.claude !== "off");
   },
-  start(s, on) {
-    state = s; shown = on.shown;
-    music.start(s);
+  start(on) {
+    shown = on.shown;
+    music.start();
     for (const b of document.querySelectorAll("[data-copy]")) b.onclick = () => copy(b);
     const problem = $("#claude-more .problem");
     $("#usage-connect").onclick = async () => {
       problem.textContent = "";
-      try { ({ code } = await state.api("code", "POST", { for: "usage" })); state.draw(); } catch (e) { problem.textContent = e.message; }
+      try { ({ code } = await api("code", "POST", { for: "usage" })); state.draw(); } catch (e) { problem.textContent = e.message; }
     };
     $("#usage-forget").onclick = async () => {
       if (!confirm("Forget these numbers and stop your Mac from sending more?")) return;
       problem.textContent = "";
-      try { state.took({ usage: null, ...(await state.api("usage", "DELETE")) }); code = ""; state.draw(); } catch (e) { problem.textContent = e.message; }
+      try { took({ usage: null, ...(await api("usage", "DELETE")) }); code = ""; state.draw(); } catch (e) { problem.textContent = e.message; }
     };
   },
 };

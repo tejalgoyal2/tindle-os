@@ -1,6 +1,7 @@
 // Spotify: connecting it once, and what's playing now. The keys to it never come to the browser.
-const $ = (q, from = document) => from.querySelector(q);
-let state, now = null, asked = 0;
+import { $, api, state, took } from "./core.js";
+
+let now = null, asked = 0;
 
 function draw() {
   const about = state.about.music, problem = $("#music-more .problem");
@@ -15,7 +16,7 @@ function draw() {
 }
 async function load() {
   asked = Date.now();
-  try { now = await state.api("music"); } catch (e) { now = { error: e.message }; }
+  try { now = await api("music"); } catch (e) { now = { error: e.message }; }
   draw();
 }
 
@@ -26,8 +27,7 @@ export const music = {
     draw();
     if (state.about.music && Date.now() - asked > 19000) load();
   },
-  start(s) {
-    state = s;
+  start() {
     const problem = $("#music-more .problem");
     $("#music-back").textContent = `${location.origin}/api/music/back`;
     $("#music-app").onsubmit = async (e) => {
@@ -36,13 +36,13 @@ export const music = {
       delete problem.dataset.said; problem.textContent = "";
       if (id && !/^[0-9a-f]{32}$/i.test(id)) { problem.textContent = "A Client ID is 32 letters and numbers."; return; }
       try {
-        if (id) await state.api("music/app", "PUT", { id: id.toLowerCase() });
+        if (id) await api("music/app", "PUT", { id: id.toLowerCase() });
         location.assign("/api/music/start");
       } catch (x) { problem.textContent = problem.dataset.said = x.message; }
     };
     $("#music-off").onclick = async () => {
       if (!confirm("Disconnect Spotify?")) return;
-      try { state.took(await state.api("music", "DELETE")); now = null; delete problem.dataset.said; state.draw(); } catch (x) { problem.textContent = x.message; }
+      try { took(await api("music", "DELETE")); now = null; delete problem.dataset.said; state.draw(); } catch (x) { problem.textContent = x.message; }
     };
   },
 };

@@ -43,6 +43,15 @@ local function run(kind, long, what, from)
     Timer.arm()
 end
 function Timer.start(what) run("work", Timer.plan() * 60, what) end
+-- The clock was put right by this much; what's running goes on for as long as it was going to.
+function Timer.shift(by)
+    local t = Store.file:readSetting("timer")
+    if type(t) ~= "table" or not t.from then return end
+    t.from = t.from + by
+    Store.file:saveSetting("timer", t)
+    Store.file:flush()
+    if job then Timer.arm() end
+end
 function Timer.stop()
     Store.file:delSetting("timer")
     Store.file:flush()
@@ -56,7 +65,7 @@ function Timer.over()
     local t, left = Timer.now()
     if not t then return end
     if left > 0 then return Timer.arm() end
-    local ended, worked = t.from + t.long, t.kind == "work"
+    local ended, worked, resting = t.from + t.long, t.kind == "work", false
     Timer.stop()
     if worked then
         local day = Store.day(ended)
@@ -64,9 +73,10 @@ function Timer.over()
         Store.put("f", day, { n = (had.n or 0) + 1, seconds = (had.seconds or 0) + t.long })
         Store.save()
         local _work, rest = Timer.plan()
-        if os.time() < ended + rest * 60 then run("rest", rest * 60, t.what, ended) end
+        resting = os.time() < ended + rest * 60 -- not when it rang in your sleep, hours ago
+        if resting then run("rest", rest * 60, t.what, ended) end
     end
-    if Timer.heard then Safe.call("the focus timer", Timer.heard, worked) end
+    if Timer.heard then Safe.call("the focus timer", Timer.heard, worked, resting) end
 end
 
 return Timer

@@ -8,6 +8,7 @@ local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 local Library = require("tindle/library")
 local Light = require("tindle/light")
+local Line = require("tindle/line")
 local Page = require("tindle/page")
 local Picture = require("tindle/picture")
 local Prefs = require("tindle/prefs")
@@ -28,7 +29,7 @@ function BookMenu:init()
     local item = Library.find(self.ui.document.file)
     self.manga = item and item.shelf == "manga" and item or nil
     self.bar_high = px(374) + (Light.has() and ROW or 0) + (self.manga and px(104) or 0)
-    local rows = (Light.warms() and 1 or 0) + (self.flows and 2 or self.manga and 4 or 2)
+    local rows = (Light.warms() and 1 or 0) + (self.flows and 3 or self.manga and 5 or 2)
     self.tall = self.whole and self.bar_high + rows * ROW + px(390) or self.bar_high
     Page.init(self)
 end
@@ -136,6 +137,11 @@ function BookMenu:compose()
             y = y + ROW
         end
     end
+    if self.flows or self.manga then
+        label(_("Top line"))
+        self:chips(x, y + px(2), W - M - x, { { _("On"), true }, { _("Only the time"), false } }, Line.on(self.manga and "manga" or "books"), "line")
+        y = y + ROW
+    end
     local marked = ui.bookmark and Safe.call("the bookmark", function() return ui.view.dogear_visible end)
     local Sleep = require("tindle/sleep")
     local tools = {}
@@ -195,6 +201,12 @@ function BookMenu:keep(name, value)
     Store.save()
     Room.forget() -- the next chapter's first page was made the old way
     self.app.made = nil
+end
+
+-- The light was changed by a finger along the edge.
+function BookMenu:lamps(what)
+    local y = self.strip and self.strip[what]
+    if y then self:refresh(0, y, self.W, px(100)) end
 end
 
 function BookMenu:tapped(what, arg, ges)
@@ -264,6 +276,10 @@ function BookMenu:tapped(what, arg, ges)
         if arg == (ui.view.inverse_reading_order == true) then return end
         self:send("ToggleReadingOrder")
         self:keep("rtl", ui.view.inverse_reading_order == true)
+    elseif what == "line" then
+        Line.turn(self.app, ui, arg)
+        Room.forget() -- the next chapter's first page was made for the other one
+        self.app.made = nil
     elseif what == "light" then Light.set(arg)
     elseif what == "warmth" then Light.setWarmth(arg)
     elseif what == "always" then

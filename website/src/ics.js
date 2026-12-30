@@ -1,12 +1,21 @@
 // Reads a calendar link (the .ics text that Google, Apple and Outlook give out) and lists what
 // happens on each day of a window, in the owner's own time zone.
+//
+// `home` is that zone: a name, or { name, turns } with the times it changes as the owner's browser knows them. Countries
+// change their minds about summer time, and the tables here can be years behind a browser that's kept up to date.
 
 const DAY = 864e5;
 const WEEK = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 const clocks = new Map();
+// Minutes ahead of UTC at that moment.
+const ahead = (turns, ms) => { let n = turns[0][1]; for (const [from, minutes] of turns) if (from * 1000 <= ms) n = minutes; return n; };
 function wall(ms, zone) {
+  if (typeof zone === "object") {
+    const there = new Date(ms + ahead(zone.turns, ms) * 6e4).toISOString();
+    return { day: there.slice(0, 10), time: there.slice(11, 16) };
+  }
   if (!clocks.has(zone)) {
     clocks.set(zone, new Intl.DateTimeFormat("en-CA", { timeZone: zone, hourCycle: "h23",
       year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }));
@@ -31,7 +40,7 @@ function when(line, home) {
   if (!m) return null;
   const day = `${m[1]}-${m[2]}-${m[3]}`;
   if (!m[4]) return { day, whole: true };
-  const zone = m[6] ? "UTC" : line.args.TZID && known(line.args.TZID) ? line.args.TZID : home;
+  const named = line.args.TZID, zone = m[6] ? "UTC" : named && named !== home.name && known(named) ? named : home;
   return { day, time: `${m[4]}:${m[5]}`, zone, ms: moment(day, `${m[4]}:${m[5]}`, zone) };
 }
 
@@ -94,6 +103,7 @@ function repeats(rule, startDay) {
 
 export function readCalendar(text, home, from, to) {
   if (!/BEGIN:VCALENDAR/.test(text)) throw new Error("not a calendar");
+  if (typeof home === "object" && !home.turns?.length) home = known(home.name) ? home.name : "UTC";
   const list = events(text), out = [], moved = new Set();
   const id = (w) => (w.whole ? w.day : w.ms);
   for (const e of list) {

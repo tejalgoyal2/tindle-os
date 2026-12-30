@@ -27,6 +27,11 @@ function Store.shift(day, n)
     local y, m, d = Store.parse(day)
     return Store.day(os.time{ year = y, month = m, day = d + n, hour = 12 })
 end
+-- How many days from one to the other.
+function Store.between(a, b)
+    local function noon(day) local y, m, d = Store.parse(day); return os.time{ year = y, month = m, day = d, hour = 12 } end
+    return math.floor((noon(b) - noon(a)) / 86400 + 0.5)
+end
 
 local NAMES = { t = "things", m = "marks", e = "events", h = "highlights", w = "words", r = "reading", b = "books", s = "settings", f = "focus" }
 
@@ -120,8 +125,20 @@ end
 -- change would count as old news and never arrive.
 local function stamp(before) return math.max(now(), (before and tonumber(before.at) or 0) + 1) end
 
+-- Which parts of a setting were changed here. The website may have changed other parts of the same one in the
+-- meantime, and knowing this neither loses the other's.
+local function parts(id, before, after)
+    local all = Store.file:readSetting("touched") or {}
+    local mine = all[id] or {}
+    for name, v in pairs(after) do if name ~= "at" and (not before or before[name] ~= v) then mine[name] = true end end
+    for name in pairs(before or {}) do if name ~= "at" and after[name] == nil then mine[name] = true end end
+    all[id] = next(mine) and mine or nil
+    Store.keep("touched", all)
+end
+
 -- Change any record and queue it for the website.
 function Store.put(letter, id, data, at)
+    if letter == "s" then parts(id, Store.kinds.s[id], data) end
     data.at = at or stamp(Store.kinds[letter][id])
     Store.kinds[letter][id] = data
     touch(letter .. ":" .. id)
@@ -132,6 +149,7 @@ function Store.guessAuto(text)
     local s = " " .. text:lower() .. " "
     if s:match("%Wread%W") or s:match("%Wreading%W") then return "read" end
     if s:match("%Wsudoku%W") then return "sudoku" end
+    if s:match("%Wpuzzles?%W") then return "puzzle" end
     if s:match("%Wwords?%W") or s:match("%Wvocab") then return "words" end
 end
 
@@ -264,10 +282,14 @@ end
 local function record(key) return Store.kinds[key:sub(1, 1)], key:sub(3) end
 
 function Store.changes()
-    local out = {}
+    local out, touched = {}, Store.file:readSetting("touched") or {}
     for key in pairs(Store.dirty) do
         local where, id = record(key)
-        if where[id] then out[#out + 1] = { key = key, at = where[id].at, data = where[id] } end
+        if where[id] then
+            local fields
+            if key:sub(1, 1) == "s" and touched[id] then fields = {}; for name in pairs(touched[id]) do fields[#fields + 1] = name end end
+            out[#out + 1] = { key = key, at = where[id].at, data = where[id], fields = fields }
+        end
     end
     return out
 end
@@ -282,7 +304,10 @@ function Store.accept(sent, reply)
     for _, c in ipairs(sent) do
         local where, id = record(c.key)
         -- Changed again while the sync was running? Then it still has to go.
-        if where[id] and where[id].at == c.at then Store.dirty[c.key] = nil end
+        if where[id] and where[id].at == c.at then
+            Store.dirty[c.key] = nil
+            if c.fields then local all = Store.file:readSetting("touched") or {}; all[id] = nil; Store.keep("touched", all) end
+        end
     end
     local news = 0
     for _, c in ipairs(reply.changes or {}) do

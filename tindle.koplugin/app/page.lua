@@ -13,7 +13,9 @@ local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local on = require("tindle/on")
 local Art = require("tindle/art")
+local Clock = require("tindle/clock")
 local Features = require("tindle/features")
+local Light = require("tindle/light")
 local Safe = require("tindle/safe")
 local Scene = require("tindle/scene")
 local _ = require("gettext")
@@ -53,8 +55,8 @@ function Page:init()
         self.lift = self.dimen.h - self.H
     end
     self.ges_events = {}
-    for _i, g in ipairs{ "tap", "hold", "swipe" } do
-        self.ges_events[g:gsub("^%l", string.upper)] = { GestureRange:new{ ges = g, range = self.dimen } }
+    for name, g in pairs{ Tap = "tap", Hold = "hold", Swipe = "swipe", Multiswipe = "multiswipe", TwoFingerSwipe = "two_finger_swipe" } do
+        self.ges_events[name] = { GestureRange:new{ ges = g, range = self.dimen } }
     end
     if self.setup then self:setup() end
 end
@@ -177,6 +179,7 @@ function Page:minute()
     if not self.place or self.tall then return end
     self.tock = Safe.later(61 - os.time() % 60, "the clock", function()
         self.tock = nil
+        Clock.set()
         if self.bb and self.dial then
             local d = self.dial
             self:hands()
@@ -380,16 +383,40 @@ function Page:onHold(_, ges)
     if h then self:safely(self.held, h.what, h.arg) end
     return true
 end
--- The same everywhere: from the top edge down is the light and everything else, from the bottom edge up
--- is home, and to the right is back. What's left over is for the page itself.
+-- The same everywhere, and the same as KOReader has it inside a book: up or down along the left edge is the light,
+-- along the right one its warmth, two fingers are the light as well, and a short slanted swipe cleans the screen.
+-- Between the edges it's down from the top for More, up from the bottom for home, and to the right for back.
+-- What's left over is for the page itself.
+local SLANTED = { northeast = true, northwest = true, southeast = true, southwest = true }
 function Page:onSwipe(_, ges)
-    local way = ges.direction
-    if self.tall then if way == "south" then self:shut() end return true end
-    if way == "south" and ges.pos.y < self.H / 6 and self.place then if self.place ~= "more" or self.deep then self:safely(function() self.app:go("more") end) end
+    local way, edge = ges.direction, Light.edge(ges)
+    if self.tall then
+        if edge and (way == "north" or ges.pos.y < self.lift) then self:shine(edge, ges) elseif way == "south" then self:shut() end
+        return true
+    end
+    if edge and Light.has() then self:shine(edge, ges)
+    elseif SLANTED[way] and ges.distance and ges.distance <= Screen:scaleBySize(300) then UIManager:setDirty("all", "full")
+    elseif way == "south" and ges.pos.y < self.H / 6 and self.place then if self.place ~= "more" or self.deep then self:safely(function() self.app:go("more") end) end
     elseif way == "north" and ges.pos.y > self.H - Page.NAV - px(40) and self.place then self:safely(function() self.app:home() end)
     elseif self.swiped then self:safely(self.swiped, way, ges)
     elseif way == "east" and (self.deep or self:via()) then self:safely(self.back) end
     return true
+end
+-- A finger seldom goes quite straight, and one that bends on its way is something else to KOReader: a gesture in
+-- several parts. We have none of those, so it counts as where it went, unless it came back.
+function Page:onMultiswipe(_, ges)
+    if ges.direction and (ges.distance or 0) > Screen:getHeight() / 8 then return self:onSwipe(nil, ges) end
+    return true
+end
+function Page:onTwoFingerSwipe(_, ges)
+    if (ges.direction == "north" or ges.direction == "south") and Light.has() then self:shine("light", ges) end
+    return true
+end
+-- A page that shows the light somewhere keeps up with the finger.
+function Page:shine(what, ges)
+    self:safely(function()
+        if Light.along(what, ges.direction == "north", ges.distance) and self.lamps then self:lamps(what) end
+    end)
 end
 function Page:back() if Features.underMore(self.place) then self.app:go("more") else self.app:home() end end
 

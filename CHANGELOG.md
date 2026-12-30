@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.2
+
+Fixed
+- The clock is right again. The Kindle's list of time zones is older than some of the time zones; British Columbia, for one, stopped changing its clocks in 2026. The website now tells the Kindle how the time runs where you are.
+- The desk clock keeps the Kindle awake, and keeps time, also on the battery. It lets go at 12 percent.
+- The reading bar no longer flashes up when a new chapter opens.
+- The light has one truth. KOReader's swipe along the edge, the blocks in the reading bar and the ones under More always say the same.
+- "Lasts about" is worked out in a new way. It compares days with a lot of reading to days with little, over three weeks, to find what an hour of reading and a day asleep really cost. It gives hours of reading as well as days.
+- KOReader's gestures and ours are the same everywhere: the light along the left edge, warmth along the right, two fingers for the light, a short slanted swipe to clean the screen. Two fingers apart or together change the text size in a book. A finger that bends on its way still counts, and KOReader no longer asks about "multiswipes".
+- A quick drag while zoomed in that changed direction could leave the picture half drawn.
+
+Reading
+- Line on top: on, or only the time. The time stays in the corner always, in PDFs too. With the line on, a manga page is made to fit below it, so nothing is covered.
+- Zoom: swipe the small page into any corner. It stays there.
+
+Puzzles
+- One page with five: Sudoku, Campsite, Day and night, Five letters and Pairs, each with a new one every day.
+- Sudoku lost its "Fill notes".
+
+Settings
+- Light and Warmth under More look like they do in the reading bar: the name on the left, the blocks beside it.
+- Syncing by itself: never, once a day, or every few hours.
+- System shows the clock, and what the battery is used for.
+
+Website
+- New from the ground up. Home is one box for to-dos, links and books, and a list of what is on its way to the Kindle, with the reason when something can't go along.
+- Every setting is sorted by the place on the Kindle where you see it, next to a picture of your own Kindle that shows the choice right away.
+- The chapters of a manga as numbers. Pick any of them to mark as read or remove.
+- To-dos can be edited.
+- Battery and light: how long it lasts for half an hour up to four hours a day, what takes it, how that compares with Amazon's figure, and what would help.
+- Changes made on the website and on the Kindle at the same time no longer overwrite each other.
+- It works as well on a phone as on a big screen, and in the dark.
+
 ## 2.1
 
 Home

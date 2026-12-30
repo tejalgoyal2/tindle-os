@@ -45,11 +45,20 @@ const words = (most) => (x) => (typeof x === "string" && x ? x.slice(0, most) : 
 const count = whole(0, 1e6);
 const DEVICE = {
   w: whole(1, 1e4), h: whole(1, 1e4), battery: whole(0, 100), charging: flag, days: number(0, 1000),
+  // What the battery does: hours of reading left, hours awake on a day, percent for an hour awake and a day asleep.
+  hours: number(0, 1e4), up_day: number(0, 24), per_hour: number(0, 100), per_day: number(0, 100), clock: whole(-900, 900),
   free: whole(0, 1e13), size: whole(0, 1e13), memory: whole(0, 1e12), ram: whole(0, 1e12), ramfree: whole(0, 1e12),
   temp: whole(-50, 120), light: whole(0, 10), warmth: whole(0, 10), night: flag, up: whole(0, 1e9),
   model: words(40), reader: words(40), lean: whole(0, 1000), build: whole(1, 1e9), version: words(12), since: whole(1, 1e11), problem: words(600),
   reading: (x) => (typeof x === "string" && /^\w{16}$/.test(x) ? x : undefined),
   have: (x) => (x && typeof x === "object" ? { books: count(x.books), manga: count(x.manga), articles: count(x.articles) } : undefined),
+};
+// Your time zone as your browser knows it: its name, and from which second on it is how many minutes ahead.
+const zoneFrom = (z) => {
+  if (typeof z === "string") z = { name: z };
+  if (!z || typeof z !== "object" || typeof z.name !== "string" || z.name.length >= 60) return null;
+  const turns = (Array.isArray(z.turns) ? z.turns.slice(0, 12) : []).filter((t) => Array.isArray(t) && Number.isInteger(t[0]) && Number.isInteger(t[1]) && Math.abs(t[1]) <= 900).map(([from, ahead]) => [from, ahead]).sort((a, b) => a[0] - b[0]);
+  return { name: z.name, turns };
 };
 const deviceFrom = (d) => Object.fromEntries(Object.entries(DEVICE).map(([k, ok]) => [k, ok(Object.hasOwn(d, k) ? d[k] : undefined)]).filter(([, v]) => v !== undefined));
 
@@ -130,7 +139,7 @@ export class Box extends DurableObject {
     `);
     // Columns added after the first version.
     const has = new Set(this.sql.exec("SELECT name FROM pragma_table_info('book')").toArray().map((c) => c.name));
-    for (const c of ["shelf TEXT", "series TEXT", "number REAL", "label TEXT"]) if (!has.has(c.split(" ")[0])) this.sql.exec(`ALTER TABLE book ADD COLUMN ${c}`);
+    for (const c of ["shelf TEXT", "series TEXT", "number REAL", "label TEXT", "why TEXT"]) if (!has.has(c.split(" ")[0])) this.sql.exec(`ALTER TABLE book ADD COLUMN ${c}`);
   }
 
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
@@ -231,7 +240,7 @@ export class Box extends DurableObject {
         if (did("GET", "kindle", "live") && c === "music") return json(await music.state(this));
         if (did("POST", "kindle", "live") && c === "music") return await this.playMusic(request);
         if (did("GET", "kindle", "live") && c === "claude") return json(this.note("usage") ?? { error: "No numbers yet. Connect your Mac on the website." });
-        if (request.method === "POST" && b === "books" && url.pathname.endsWith("/got")) return this.gotBook(c);
+        if (request.method === "POST" && b === "books" && url.pathname.endsWith("/got")) return this.gotBook(c, await read(request).catch(() => ({})));
         return no(404, "Nothing here.");
       }
       if (me.who !== "web") return no(403, "Not for the Kindle.");
@@ -241,8 +250,9 @@ export class Box extends DurableObject {
 
       if (did("POST", "sync")) {
         const body = await read(request);
-        if (typeof body.zone === "string" && body.zone.length < 60) this.note("zone", body.zone);
-        await this.refreshCalendar();
+        const zone = zoneFrom(body.zone), moved = zone && JSON.stringify(zone) !== JSON.stringify(this.zone());
+        if (moved) this.note("zone", zone);
+        await this.refreshCalendar(moved && !!this.note("calendar")); // other hours for everything in it
         return json({ ...this.merge(body), ...this.about() });
       }
       if (did("POST", "calendar")) return await this.setCalendar(request);
@@ -336,40 +346,64 @@ export class Box extends DurableObject {
     return json({});
   }
 
+  // Where you are, in the shape zoneFrom gives.
+  zone() { return zoneFrom(this.note("zone")); }
+
+  // Two sides changed the same record, and the one who sends hasn't seen what the other did. For settings and books
+  // the sender says which fields it touched, so those are weighed one by one: the newest of each stays.
+  // Without that, choosing a text size here and margins on the Kindle threw one of them away.
+  blend(key, old, data, fields, at) {
+    const ages = this.note("ages:" + key) ?? {}, out = { ...old.data };
+    for (const f of fields) if ((ages[f] ?? 0) <= at) { if (data[f] === undefined) delete out[f]; else out[f] = data[f]; ages[f] = at; }
+    this.note("ages:" + key, ages);
+    return out;
+  }
+
   // Newest change to a thing wins; hand back everything the caller hasn't seen.
-  merge({ since = 0, changes = [] }) {
+  merge({ since = 0, changes = [] }, kindle) {
     let rev = this.note("rev") ?? 0;
+    since = Number(since) || 0;
+    const refused = [];
     const limit = Math.floor(Date.now() / 1000) + 86400;
     const mine = new Map();
     for (const c of Array.isArray(changes) ? changes.slice(0, 20000) : []) {
-      const data = JSON.stringify(c?.data ?? null);
+      let data = JSON.stringify(c?.data ?? null), blended = false;
       // t things, m marks, h highlights, w words, r reading by day, b books on the Kindle, s settings,
       // f focus rounds by day.
       // Events (e) only ever come from the calendar link.
-      if (!/^[tmhwrsbf]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 60000 || data[0] !== "{") continue;
-      const at = Math.min(Math.floor(c.at), limit);
-      const old = this.one("SELECT at, data FROM record WHERE key = ?", c.key);
+      if (!/^[tmhwrsbf]:.{1,200}$/.test(c?.key) || !Number.isFinite(c.at) || data.length > 60000 || data[0] !== "{") { if (typeof c?.key === "string") refused.push(c.key.slice(0, 202)); continue; }
+      let at = Math.min(Math.floor(c.at), limit);
+      const old = this.one("SELECT at, rev, data FROM record WHERE key = ?", c.key), letter = c.key[0], unseen = old && old.rev > since;
+      if (old) old.data = JSON.parse(old.data);
+      const fields = (letter === "s" || letter === "b") && Array.isArray(c.fields) ? c.fields.filter((f) => typeof f === "string" && f !== "at" && f !== "__proto__").slice(0, 60) : null;
+      if (fields?.length && !old?.data.gone) {
+        c.data = this.blend(c.key, unseen ? old : { data: c.data }, c.data, fields, at);
+        if (unseen) { at = Math.max(at, old.at); c.data.at = at; data = JSON.stringify(c.data); blended = true; }
+      } else if (kindle && letter === "b" && unseen && old.data.remove && !c.data.gone) {
+        // You read on in a book the website was told to remove: it still goes.
+        c.data.remove = old.data.remove; at = Math.max(at, old.at); c.data.at = at; data = JSON.stringify(c.data); blended = true;
+      }
       if (old && old.at > at) continue;
       // A picture of your own that the manga setting lets go of is deleted.
       if (c.key === "s:manga" && old) {
         const kept = frontsIn(c.data);
-        for (const id of frontsIn(JSON.parse(old.data))) if (!kept.has(id)) this.sql.exec("DELETE FROM cover WHERE book = ?", "f:" + id);
+        for (const id of frontsIn(old.data)) if (!kept.has(id)) this.sql.exec("DELETE FROM cover WHERE book = ?", "f:" + id);
       }
       this.sql.exec("INSERT OR REPLACE INTO record VALUES (?, ?, ?, ?)", c.key, at, ++rev, data);
-      mine.set(c.key, rev);
+      if (!blended) mine.set(c.key, rev); // a blend is news to the sender too
     }
     this.note("rev", rev);
-    const out = this.sql.exec("SELECT key, at, rev, data FROM record WHERE rev > ? ORDER BY rev", Number(since) || 0).toArray()
+    const out = this.sql.exec("SELECT key, at, rev, data FROM record WHERE rev > ? ORDER BY rev", since).toArray()
       .filter((r) => mine.get(r.key) !== r.rev)
       .map((r) => ({ key: r.key, at: r.at, data: JSON.parse(r.data) }))
       .filter((r) => since || !(r.key.startsWith("e:") && r.data.gone)); // whoever starts fresh needn't hear what's over
-    return { rev, changes: out };
+    return { rev, changes: out, ...(refused.length ? { refused } : {}) };
   }
 
   about() {
     const kindle = this.one("SELECT at, seen FROM pass WHERE who = 'kindle'");
     return {
-      books: this.sql.exec("SELECT id, name, size, state, at, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state != 'arriving' ORDER BY at DESC LIMIT 3000").toArray(),
+      books: this.sql.exec("SELECT id, name, size, state, at, shelf, series, number, label, why, id IN (SELECT book FROM cover) AS cover FROM book WHERE state != 'arriving' ORDER BY at DESC LIMIT 3000").toArray(),
       kindle: kindle ? { seen: kindle.seen } : null,
       calendar: this.calendar(),
       room: { used: this.waiting(), most: ROOM },
@@ -397,7 +431,7 @@ export class Box extends DurableObject {
   async kindleSync(request, me) {
     const body = await read(request);
     await this.refreshCalendar();
-    const reply = this.merge(body);
+    const reply = this.merge(body, true), zone = this.zone();
     this.settled(Number(body.since) || 0, body.device?.reading);
     this.sweep();
     this.sql.exec("UPDATE pass SET seen = ? WHERE hash = ?", Date.now(), me.hash);
@@ -408,6 +442,8 @@ export class Box extends DurableObject {
     }
     reply.books = this.sql.exec("SELECT id, name, size, shelf, series, number, label, id IN (SELECT book FROM cover) AS cover FROM book WHERE state = 'waiting' ORDER BY series, number, at").toArray();
     reply.pictures = this.sql.exec("SELECT id, size FROM picture").toArray();
+    reply.now = Math.floor(Date.now() / 1000); // the right time, and where you are
+    if (zone?.turns.length) reply.zone = zone;
     reply.build = APP.build;
     reply.looks = Object.fromEntries(Object.entries(APP.looks).map(([id, l]) => [id, l.sha]));
     const features = JSON.parse(this.one("SELECT data FROM record WHERE key = 's:features'")?.data ?? "null");
@@ -463,7 +499,7 @@ export class Box extends DurableObject {
         const r = await follow(cal.url, cal.local);
         const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), text = new TextDecoder().decode(await take(r, 1e7));
         if (this.note("calendar")?.url !== cal.url) return; // taken away or changed while we were reading it
-        found = readCalendar(text, this.note("zone") ?? "UTC", day(-31), day(120)).slice(0, 1500);
+        found = readCalendar(text, this.zone() ?? "UTC", day(-31), day(120)).slice(0, 1500);
         delete cal.error;
       } catch {
         // Never the reason: a fetch's own words can carry the link, which is a secret.
@@ -631,10 +667,15 @@ export class Box extends DurableObject {
     return new Response(body, { headers: { "content-type": "application/octet-stream", "content-length": String(book.size), "cache-control": "no-store" } });
   }
 
-  // The Kindle has it safely, so the copy here can go. The name stays as a record.
-  gotBook(id) {
+  // The Kindle has it safely, so the copy here can go. The name stays as a record. Or it didn't fit or came in pieces:
+  // then it stays, with the reason.
+  gotBook(id, { failed }) {
+    if (failed) {
+      this.sql.exec("UPDATE book SET why = ? WHERE id = ? AND state = 'waiting'", failed === "room" ? "room" : "broken", id);
+      return json({});
+    }
     this.sql.exec("DELETE FROM piece WHERE book = ?", id);
-    this.sql.exec("UPDATE book SET state = 'delivered', at = ? WHERE id = ? AND state = 'waiting'", Date.now(), id);
+    this.sql.exec("UPDATE book SET state = 'delivered', why = NULL, at = ? WHERE id = ? AND state = 'waiting'", Date.now(), id);
     return json({});
   }
 }

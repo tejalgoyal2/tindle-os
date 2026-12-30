@@ -9,6 +9,7 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local on = require("tindle/on")
 local util = require("util")
+local Clock = require("tindle/clock")
 local Link = require("tindle/link")
 local Safe = require("tindle/safe")
 local Store = require("tindle/store")
@@ -120,16 +121,20 @@ local function work(site, body, covers, wanted, tell, again)
     local code, text = Link.call("POST", site.url .. "/api/kindle/sync", site.key, body)
     if code ~= 200 then return { error = code == 401 and "unpaired" or "offline", detail = tostring(code or text) } end
     local reply = json.decode(text)
-    reply.got, reply.covered, reply.shared, reply.walls = {}, {}, {}, fine and told.told or {}
+    if tonumber(reply.now) then reply.off = tonumber(reply.now) - os.time() end -- how far this clock is behind
+    reply.got, reply.shared, reply.walls = {}, {}, fine and told.told or {}
     reply.refused = fine and told.refused or {}
     local Art, Library = require("tindle/art"), require("tindle/library")
     for i, book in ipairs(reply.books or {}) do
         tell(i .. "/" .. #reply.books)
         local at, relative = site.url .. "/api/kindle/books/" .. book.id, Library.placeFor(book)
         if fetch(at, site.key, Library.root() .. "/" .. relative, book.size) then
-            if book.cover == 1 and fetch(at .. "/cover", site.key, Library.coverFile(Library.id(relative))) then table.insert(reply.covered, Library.id(relative)) end
+            if book.cover == 1 then fetch(at .. "/cover", site.key, Library.coverFile(Library.id(relative))) end
             Link.call("POST", at .. "/got", site.key, "{}") -- only now may the website let go of its copy
             reply.got[#reply.got + 1] = { name = book.name:gsub("%.%w+$", ""), id = Library.id(relative), series = book.shelf == "manga" and book.series or nil }
+        else -- it stays there for next time, and the website can say why it isn't here
+            local free = require("tindle/facts").disk()
+            Link.call("POST", at .. "/got", site.key, json.encode{ failed = free and free < (tonumber(book.size) or 0) * 1.1 and "room" or "broken" })
         end
     end
     for _, id in ipairs(covers) do
@@ -208,13 +213,14 @@ function Sync.run(tell, done, again)
         else
             if reply.trouble then logger.warn("Tindle update:", reply.trouble) end
             on.problem = nil
-            require("tindle/library").wasShared(reply.shared, reply.covered)
+            require("tindle/library").wasShared(reply.shared) -- a cover that came along with a book goes back up under its own name
             for _, which in ipairs{ "walls_new", "walls_gone" } do
                 local list = Store.file:readSetting(which) or {}
                 for _, id in ipairs(reply.walls or {}) do list[id] = nil end
                 if which == "walls_new" then for _, id in ipairs(reply.refused or {}) do list[id] = list[id] and false end end
                 Store.keep(which, next(list) and list or nil)
             end
+            Safe.call("the clock", Clock.learn, reply.zone, reply.off)
             Store.keep("synced", os.time())
             if type(reply.claude) == "table" then Store.keep("claude", reply.claude) end
             reply.news = Store.accept(sent, reply)
@@ -236,6 +242,7 @@ function Sync.pair(url, code)
     local status, text = Link.call("POST", url .. "/api/pair", nil, json.encode({ ["for"] = "kindle", code = (code:upper():gsub("[^%w]", "")) }), nil, 20)
     if status ~= 200 then return false, status and "code" or "offline" end
     Store.file:saveSetting("website", { url = url, key = json.decode(text).key })
+    Store.file:delSetting("shared") -- this website has none of the covers yet
     Store.rev = 0
     Store.dirtyAll()
     Store.lines = Store.lines + 1

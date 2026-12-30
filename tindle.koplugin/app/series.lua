@@ -35,6 +35,12 @@ function Series:toNow()
     self.first = math.floor((i - 1) / self:per()) * self:per() + 1
 end
 function Series:setup() self:toNow() end
+-- A sync brought chapters or took some away.
+function Series:reload()
+    Library.forget()
+    for _i, s in ipairs(Library.scan().manga) do if s.name == self.series.name then self.series = s; return self:toNow() end end
+    if self.over then self.app:under() else self.app:go("shelves") end
+end
 
 local function when(rec) return rec.on and rec.on > 0 and (os.date("%d %b", rec.on):gsub("^0", "")) or nil end
 local function state(rec)

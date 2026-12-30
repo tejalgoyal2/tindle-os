@@ -62,7 +62,9 @@ function Facts.device()
     try("h", function() return device().screen:getHeight() end)
     try("battery", function() return power():getCapacity() end)
     try("charging", function() return power():isCharging() and true or false end)
-    out.days = now.days
+    -- Days the way you use it, hours of reading, and what an hour awake and a day asleep cost.
+    out.days, out.hours, out.up_day, out.per_hour, out.per_day = now.days, now.reading, now.up, now.hour, now.asleep
+    try("clock", function() return require("tindle/clock").ahead() end)
     try("since", function() return tonumber(require("tindle/store").file:readSetting("power_since")) end)
     local got, free, size = pcall(Facts.disk)
     if got then out.free, out.size = free, size end

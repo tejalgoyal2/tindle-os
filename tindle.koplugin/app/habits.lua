@@ -83,7 +83,7 @@ function Habits:compose()
     end
     y = y + px(106)
     if #habits == 0 then
-        self:para(_("Anything you want to do again and again gets a year of its own here. Add one from Today and choose Every day, or type “gym every mon wed fri” on your website.\n\nHabits with read, sudoku or words in the name tick themselves."), M, y - px(30), W - 2 * M, 40, { color = self.GREY })
+        self:para(_("Anything you want to do again and again gets a year of its own here. Add one from Today and choose Every day, or type “gym every mon wed fri” on your website.\n\nHabits with read, puzzle, sudoku or words in the name tick themselves."), M, y - px(30), W - 2 * M, 40, { color = self.GREY })
         return
     end
     local block = px(56) + math.floor((W - 2 * M) / 53 * 7) + px(40)
@@ -138,7 +138,7 @@ function Habits:weeks(y, habits)
     end)
     y = y + high
     if #habits == 0 then
-        self:para(_("Anything you want to do again and again gets a row here. Add one from Today and choose Every day, or type “gym every mon wed fri” on your website.\n\nHabits with read, sudoku or words in the name tick themselves."), M, y + px(20), W - 2 * M, 40, { color = self.GREY })
+        self:para(_("Anything you want to do again and again gets a row here. Add one from Today and choose Every day, or type “gym every mon wed fri” on your website.\n\nHabits with read, puzzle, sudoku or words in the name tick themselves."), M, y + px(20), W - 2 * M, 40, { color = self.GREY })
         return
     end
     local room = math.max(1, math.floor((bottom - y) / high))

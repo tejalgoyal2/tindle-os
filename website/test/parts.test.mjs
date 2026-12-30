@@ -11,7 +11,7 @@ import { findCover } from "../public/files.js";
 import { png as toPng, toGreys } from "../public/greys.js";
 import { place, readName } from "../public/names.js";
 import { readCalendar } from "../src/ics.js";
-import { Book, featuresOf, tagName, understand } from "../public/rules.js";
+import { Book, featuresOf, tagName, understand, zone } from "../public/rules.js";
 import { hourOf, moonOf, shape } from "../public/valley.js";
 
 // The same hills, moon and hours as on the Kindle: both sides are held to hills.json.
@@ -27,6 +27,17 @@ const ev = (lines) => `BEGIN:VEVENT\n${lines}\nEND:VEVENT\n`;
 const read = (b, from = "2026-12-01", to = "2027-01-31") => readCalendar(cal(b), "America/Denver", from, to).map((e) => `${e.day}${e.time ? " " + e.time : ""} ${e.text}`);
 
 assert.deepEqual(read(ev("UID:1\nSUMMARY:Call\nDTSTART:20261226T013000Z")), ["2026-12-25 18:30 Call"], "UTC becomes local, even across midnight");
+// A province that stayed on summer time: the browser's own turns decide, not a table that's behind.
+{
+  const home = { name: "America/Vancouver", turns: [[Date.UTC(2025, 10, 2, 9) / 1000, -480], [Date.UTC(2026, 2, 8, 10) / 1000, -420]] }, there = (b) => readCalendar(cal(b), home, "2026-01-01", "2027-01-31").map((e) => `${e.day}${e.time ? " " + e.time : ""}`);
+  assert.deepEqual(there(ev("UID:z1\nSUMMARY:Call\nDTSTART:20261226T013000Z")), ["2026-12-25 18:30"]);
+  assert.deepEqual(there(ev("UID:z2\nSUMMARY:Dentist\nDTSTART;TZID=America/Vancouver:20261226T103000")), ["2026-12-26 10:30"], "ten thirty at home is ten thirty");
+  assert.deepEqual(there(ev("UID:z3\nSUMMARY:Before\nDTSTART:20260115T200000Z")), ["2026-01-15 12:00"], "last winter was still an hour back");
+  assert.deepEqual(there(ev("UID:z4\nSUMMARY:Rome\nDTSTART;TZID=Europe/Rome:20261220T150000")), ["2026-12-20 07:00"]);
+  assert.deepEqual(readCalendar(cal(ev("UID:z5\nSUMMARY:X\nDTSTART:20261226T013000Z")), { name: "Nowhere/None", turns: [] }, "2026-12-01", "2027-01-31").map((e) => e.time), ["01:30"], "a place nobody knows is UTC");
+  const z = zone(Date.UTC(2026, 5, 1)); assert.ok(z.name && z.turns.length && z.turns.every(([from, ahead], i) => Number.isInteger(from) && Number.isInteger(ahead) && (!i || from > z.turns[i - 1][0])));
+  for (const [from, ahead] of z.turns.slice(1)) assert.deepEqual([-new Date(from * 1000).getTimezoneOffset(), -new Date(from * 1000 - 2000).getTimezoneOffset() === ahead], [ahead, false], "to the second");
+}
 assert.deepEqual(read(ev("UID:2\nSUMMARY:Race\\, Siena\nDTSTART;TZID=Europe/Rome:20261220T150000")), ["2026-12-20 07:00 Race, Siena"], "other time zones");
 assert.deepEqual(read(ev("UID:3\nSUMMARY:Trip\nDTSTART;VALUE=DATE:20261230\nDTEND;VALUE=DATE:20270102")), ["2026-12-30 Trip", "2026-12-31 Trip", "2027-01-01 Trip"], "whole days, end not included");
 assert.deepEqual(read(ev("UID:4\nSUMMARY:Gym\nDTSTART;TZID=America/Denver:20261201T180000\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=5\nEXDATE;TZID=America/Denver:20261203T180000")),

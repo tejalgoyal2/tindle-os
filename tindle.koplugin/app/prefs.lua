@@ -10,7 +10,7 @@ end
 local Prefs = {}
 
 -- KOReader's own line at the bottom of a book can show ten things at once, and every tap on it changes
--- it. Ours is the time and the page, and a tap there opens the reading bar (app.lua).
+-- it. Should it ever come back, it's the time and the page, and a tap there opens the reading bar (app.lua).
 function Prefs.footer()
     local f = G_reader_settings:readSetting("footer")
     f = type(f) == "table" and f or {}
@@ -34,6 +34,13 @@ local FIELDS = {
             set = function(v) Store.keep("start_page", v) end,
         },
     },
+    sync = { -- how often it looks for news by itself: 0 never, 1 once a day, 4 every few hours
+        auto = {
+            low = 0, high = 4,
+            get = function() local n = tonumber(Store.file:readSetting("sync_auto")); return (n == 0 or n == 4) and n or 1 end,
+            set = function(v) Store.keep("sync_auto", v) end,
+        },
+    },
     reading = {
         size = plain("copt_font_size", 22),
         lines = plain("copt_line_spacing", 100),
@@ -41,23 +48,19 @@ local FIELDS = {
             get = function() local m = G_reader_settings:readSetting("copt_h_page_margins"); return type(m) == "table" and m[1] or 10 end,
             set = function(v) G_reader_settings:saveSetting("copt_h_page_margins", { v, v }) end,
         },
-        -- What a page shows besides itself: "top" one line with the title, the time, the page and the battery,
-        -- "small" only the time and the page, "off" nothing. Never two lines at once. In a book the top line is
-        -- KOReader's own, and the text makes room for it (0 is on); in a manga it's ours (line.lua).
+        -- Besides itself a page shows the time, always, and a line along the top if you like: "top" or "off". In a
+        -- book the line is KOReader's own, and the text makes room for it (0 is on); in a manga it's ours (line.lua).
         books = {
-            get = function()
-                if G_reader_settings:readSetting("copt_status_line") == 0 then return "top" end
-                return (G_reader_settings:readSetting("reader_footer_mode") or 1) ~= 0 and "small" or "off"
-            end,
+            get = function() return G_reader_settings:readSetting("copt_status_line") == 0 and "top" or "off" end,
             set = function(v)
                 Prefs.footer()
                 G_reader_settings:saveSetting("copt_status_line", v == "top" and 0 or 1)
-                G_reader_settings:saveSetting("reader_footer_mode", v == "small" and 1 or 0)
+                G_reader_settings:saveSetting("reader_footer_mode", 0) -- its line at the bottom has nothing left to say
             end,
         },
         manga = {
-            get = function() local v = Store.file:readSetting("manga_line"); return (v == "small" or v == "off") and v or "top" end,
-            set = function(v) Store.keep("manga_line", v) end,
+            get = function() return (Store.file:readSetting("manga_line") or "top") == "top" and "top" or "off" end,
+            set = function(v) Store.keep("manga_line", v == "top" and "top" or "off") end,
         },
         clean = { get = function() return (UIManager:getRefreshRate()) end, set = function(v) UIManager:setRefreshRate(v, v) end },
         dark = {
@@ -95,8 +98,10 @@ local FIELDS = {
     },
 }
 
--- Once, with version 2.1: books and manga both get the line along the top, and nothing at the bottom.
+-- Once: books and manga both get the line along the top, and nothing at the bottom. Whoever had the time and
+-- the page at the bottom of a book keeps the time, in the corner.
 function Prefs.oneLine() FIELDS.reading.books.set("top"); FIELDS.reading.manga.set("top") end
+function Prefs.oneCorner() FIELDS.reading.books.set(FIELDS.reading.books.get()) end
 
 function Prefs.get(kind, name) return FIELDS[kind][name].get() end
 

@@ -211,7 +211,13 @@ assert.equal((await (await hit("pictures/" + wall.id, "DELETE", undefined, web))
 assert.equal((await hit("kindle/books/" + book.id, "GET", undefined, web)).status, 404, "only the Kindle can fetch it");
 const back = new Uint8Array(await (await hit("kindle/books/" + book.id, "GET", undefined, kindle)).arrayBuffer());
 assert.deepEqual(Buffer.from(back), Buffer.from(big), "it arrives byte for byte");
+const whyOf = async () => (await (await hit("sync", "POST", { since: 1e12 }, web)).json()).books.find((b) => b.id === book.id);
+await hit(`kindle/books/${book.id}/got`, "POST", { failed: "room" }, kindle);
+assert.deepEqual([(await whyOf()).state, (await whyOf()).why], ["waiting", "room"], "a book that didn't fit stays, and says why");
+await hit(`kindle/books/${book.id}/got`, "POST", { failed: "<b>" }, kindle);
+assert.equal((await whyOf()).why, "broken", "only reasons we know");
 await hit(`kindle/books/${book.id}/got`, "POST", {}, kindle);
+assert.deepEqual([(await whyOf()).state, (await whyOf()).why], ["delivered", null]);
 assert.equal((await hit("kindle/books/" + book.id, "GET", undefined, kindle)).status, 404, "and then it's gone from the website");
 await hit("books/" + book.id, "DELETE", undefined, web);
 await hit("sync", "POST", { changes: [{ key: "t:" + id, at: t + 5, data: { id, text: "from web", kind: "todo", day: "2026-12-25", at: t + 5, gone: "2026-12-25" } }] }, web);
@@ -221,7 +227,7 @@ assert.equal((await hit("kindle/sync", "POST", {}, kindle)).status, 401, "a canc
 const pairKindle = async () => ({ authorization: "Bearer " + (await (await hit("pair", "POST", { code: (await (await hit("code", "POST", {}, web)).json()).code })).json()).key });
 const second = await pairKindle(), site_ = async () => (await hit("sync", "POST", { since: 1e12 }, web)).json();
 assert.equal((await site_()).device, null, "a newly connected Kindle starts blank");
-const good = { w: 1272, h: 1696, battery: 0, charging: false, days: 12.6, free: 2.4e10, size: 2.7e10, memory: 7e7, ram: 5e8, ramfree: 2e8, temp: -3, light: 0, warmth: 10, night: true, up: 4000, model: "PaperWhite6", reader: "v2025.10", lean: 0, have: { books: 3, manga: 120, articles: 0 }, build: 8 };
+const good = { w: 1272, h: 1696, battery: 0, charging: false, days: 12.6, hours: 31.5, up_day: 1.2, per_hour: 2.1, per_day: 1.4, clock: -60, free: 2.4e10, size: 2.7e10, memory: 7e7, ram: 5e8, ramfree: 2e8, temp: -3, light: 0, warmth: 10, night: true, up: 4000, model: "PaperWhite6", reader: "v2025.10", lean: 0, have: { books: 3, manga: 120, articles: 0 }, build: 8 };
 await hit("kindle/sync", "POST", { since: 1e12, device: good }, second);
 assert.deepEqual((await site_()).device, good, "every field, zeros included");
 await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 101, charging: "yes", days: -1, temp: 1e6, light: 11, warmth: "3", night: 1, model: "m".repeat(99), lean: -1, have: { books: "3", manga: 4, other: 1 }, password: "x", reading: "../../x", free: null } }, second);
@@ -235,6 +241,43 @@ assert.deepEqual((await site_()).power, power, "the battery is noted once in hal
 await hit("kindle/sync", "POST", { since: 0, device: { ...good, battery: 55, since: 1798300000, version: "2.0" } }, second);
 { const now = await site_(); assert.deepEqual(now.power.map((p) => p.battery), [55], "a Kindle that starts its battery over starts the line over"); assert.equal(now.device.version, "2.0"); assert.equal(now.version, readFileSync(at("../tindle.koplugin/app/version"), "utf8").trim()); }
 assert.ok(power.length >= 1 && power.length <= 120 && power.every((p) => p.at > 0 && p.battery >= 0 && p.battery <= 100));
+
+// Both sides change one thing before they hear of each other: every field keeps its newest value.
+{
+  const say = async (who, key, at, data, fields, since) => (await hit(who === web ? "sync" : "kindle/sync", "POST", { since, changes: [{ key, at, fields, data: { ...data, at } }] }, who)).json();
+  const now_ = Math.floor(Date.now() / 1000), rev = (await site_()).rev, of = (r, key) => r.changes.find((c) => c.key === key)?.data;
+  await say(web, "s:reading", now_, { size: 22, margins: 10 }, ["size", "margins"], rev);
+  const both = (await site_()).rev;
+  await say(second, "s:reading", now_ + 5, { size: 27, margins: 10 }, ["size"], both);
+  const heard = await say(web, "s:reading", now_ + 3, { size: 22, margins: 50 }, ["margins"], both);
+  assert.deepEqual([of(heard, "s:reading").size, of(heard, "s:reading").margins], [27, 50], "text from the Kindle, margins from here, and whoever sent last hears the result");
+  const told = await say(second, "s:reading", now_ + 4, { size: 27, margins: 10 }, ["margins"], both);
+  assert.equal(of(told, "s:reading").margins, 10, "the newer of the same field wins");
+  const stale = await say(web, "s:reading", now_ + 1, { size: 33, margins: 10 }, ["size"], both);
+  assert.equal(of(stale, "s:reading").size, 27, "an older one doesn't");
+  const later = (await site_()).rev, plainly = await say(web, "s:reading", now_ + 9, { size: 20 }, ["size", "margins"], later);
+  assert.equal(of(plainly, "s:reading"), undefined, "nothing to hear when nobody else was at it");
+  assert.equal(of(await (await hit("sync", "POST", { since: later }, web)).json(), "s:reading").margins, undefined, "a field you take away is gone");
+  // Reading on in a book the website was told to remove: it still goes.
+  const b = "b:00000000000000cc", r0 = (await site_()).rev;
+  await say(second, b, now_, { name: "c.epub", read: 0.2 }, ["read"], r0);
+  const r1 = (await site_()).rev;
+  await say(web, b, now_ + 1, { name: "c.epub", read: 0.2, remove: true }, ["remove"], r1);
+  assert.equal(of(await say(second, b, now_ + 9, { name: "c.epub", read: 0.6 }, undefined, r1), b).remove, true);
+  assert.deepEqual((await (await hit("sync", "POST", { since: 0 }, web)).json()).changes.filter((c) => c.key === b).map((c) => [c.data.read, c.data.remove]), [[0.6, true]]);
+  await say(second, b, now_ + 10, { gone: true }, undefined, (await site_()).rev);
+  const odd = await (await hit("sync", "POST", { since: 1e12, changes: [{ key: "x:1", at: now_, data: {} }, { key: "t:ok", at: now_, data: { gone: "2026-01-01" } }] }, web)).json();
+  assert.deepEqual(odd.refused, ["x:1"], "what can't be kept is said");
+}
+// The right time and place come from your browser, and reach the Kindle with every sync.
+{
+  const turns = [[1700000000, -480], [1772964000, -420]];
+  await hit("sync", "POST", { since: 1e12, zone: { name: "America/Vancouver", turns: [...turns, ["x", 1], [1, 5000]] } }, web);
+  const r = await (await hit("kindle/sync", "POST", { since: 1e12 }, second)).json();
+  assert.deepEqual(r.zone, { name: "America/Vancouver", turns }); assert.ok(Math.abs(r.now - Date.now() / 1000) < 5);
+  await hit("sync", "POST", { since: 1e12, zone: "Europe/Paris" }, web);
+  assert.equal((await (await hit("kindle/sync", "POST", { since: 1e12 }, second)).json()).zone, undefined, "a name alone can't set a clock");
+}
 
 // Manga covers of your own.
 const hex16 = () => Buffer.from(crypto.getRandomValues(new Uint8Array(8))).toString("hex"), one = hex16(), two = hex16();
@@ -273,14 +316,14 @@ await hit("kindle", "DELETE", undefined, web);
 // Calendar link and article, served from here.
 const soon = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10).replace(/-/g, "");
 const para = "<p>" + "A long, readable sentence, with commas, about something real. ".repeat(6) + "</p>";
-const site = createServer((q, r) => q.url === "/away" || q.url === "/moved" ? (r.writeHead(302, { location: q.url === "/moved" ? "/cal" : "http://example.com/cal" }), r.end()) : q.url.startsWith("/down") ? (r.writeHead(500), r.end()) : q.url === "/cal" ? r.end(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:z\nSUMMARY:From the link\nDTSTART;VALUE=DATE:${soon}\nEND:VEVENT\nEND:VCALENDAR`) : (r.setHeader("content-type", "text/html"), r.end(`<title>Test article ${id}</title><article>${para}${para}</article>`))).listen(8799);
+const site = createServer((q, r) => q.url === "/away" || q.url === "/moved" ? (r.writeHead(302, { location: q.url === "/moved" ? "/cal" : "http://example.com/cal" }), r.end()) : q.url.startsWith("/down") ? (r.writeHead(500), r.end()) : q.url === "/cal" ? r.end(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:z\nSUMMARY:From the link\nDTSTART;VALUE=DATE:${soon}\nEND:VEVENT\nEND:VCALENDAR`) : (r.setHeader("content-type", "text/html"), r.end(`<title>Test article ${id}</title><article>${para}${para}</article>`))).listen(8796);
 const jsonOf = async (path, method, body, headers = web) => (await hit(path, method, body, headers)).json();
-const cal = await jsonOf("calendar", "POST", { url: "http://localhost:8799/cal" });
+const cal = await jsonOf("calendar", "POST", { url: "http://localhost:8796/cal" });
 assert.ok(cal.changes.some((c) => c.key.startsWith("e:") && c.data.text === "From the link" && !c.data.gone), "events arrive from the link");
-assert.deepEqual([cal.calendar.host, cal.calendar.events, cal.calendar.error, Object.keys(cal.calendar).sort()], ["localhost:8799", 1, undefined, ["checked", "events", "host"]], "the link itself is never told");
+assert.deepEqual([cal.calendar.host, cal.calendar.events, cal.calendar.error, Object.keys(cal.calendar).sort()], ["localhost:8796", 1, undefined, ["checked", "events", "host"]], "the link itself is never told");
 assert.ok(!JSON.stringify(cal).includes("/cal"), "not anywhere in the reply");
-assert.ok(!JSON.stringify(await jsonOf("sync", "POST", { since: 0 })).includes("8799/cal"));
-assert.ok(!JSON.stringify(await jsonOf("kindle/sync", "POST", { since: 0 }, await pairKindle())).includes("8799"), "nor to the Kindle");
+assert.ok(!JSON.stringify(await jsonOf("sync", "POST", { since: 0 })).includes("8796/cal"));
+assert.ok(!JSON.stringify(await jsonOf("kindle/sync", "POST", { since: 0 }, await pairKindle())).includes("8796"), "nor to the Kindle");
 await hit("kindle", "DELETE", undefined, web);
 for (const url of ["http://example.com/secret-abc", "ftp://example.com/secret-abc", "secret-abc", "file:///etc/secret-abc", "webcal:secret-abc", 7]) {
   const r = await hit("calendar", "POST", { url }, web), text = await r.text();
@@ -288,18 +331,18 @@ for (const url of ["http://example.com/secret-abc", "ftp://example.com/secret-ab
   assert.ok(!text.includes("secret-abc"));
 }
 assert.equal((await jsonOf("sync", "POST", {})).calendar.events, 1, "a refused link leaves the old one alone");
-const bad = await jsonOf("calendar", "POST", { url: "http://localhost:8799/down-secret-abc" });
+const bad = await jsonOf("calendar", "POST", { url: "http://localhost:8796/down-secret-abc" });
 assert.ok(bad.calendar.error && !JSON.stringify(bad).includes("secret-abc") && bad.calendar.events === 0, "a link that fails says so without saying what it was");
 const secure = await jsonOf("calendar", "POST", { url: "webcal://localhost:1/secret-abc" });
 assert.ok(secure.calendar.host === "localhost:1" && secure.calendar.error && !JSON.stringify(secure).includes("secret-abc"));
-const stepped = await jsonOf("calendar", "POST", { url: "http://localhost:8799/away" });
+const stepped = await jsonOf("calendar", "POST", { url: "http://localhost:8796/away" });
 assert.ok(stepped.calendar.error, "a redirect to another scheme or plain host is refused");
-assert.equal((await jsonOf("calendar", "POST", { url: "http://localhost:8799/moved" })).calendar.events, 1, "an allowed redirect is followed");
+assert.equal((await jsonOf("calendar", "POST", { url: "http://localhost:8796/moved" })).calendar.events, 1, "an allowed redirect is followed");
 const none = await jsonOf("calendar", "POST", { url: "" });
 assert.equal(none.calendar, null);
 assert.equal((await jsonOf("sync", "POST", { since: 0 })).changes.filter((c) => c.data.text === "From the link" && !c.data.gone).length, 0, "and the events leave with it");
-assert.ok(!said.includes("secret-abc") && !said.includes("8799/cal"), "nothing about the link is logged");
-const art = await (await hit("article", "POST", { url: "http://localhost:8799/page" }, web)).json();
+assert.ok(!said.includes("secret-abc") && !said.includes("8796/cal"), "nothing about the link is logged");
+const art = await (await hit("article", "POST", { url: "http://localhost:8796/page" }, web)).json();
 const made = art.books.find((b) => b.name === `Test article ${id}.epub`);
 assert.equal(made.state, "waiting", "an article becomes a waiting book");
 await hit("books/" + made.id, "DELETE", undefined, web);

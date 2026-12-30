@@ -1,8 +1,7 @@
 // Help: the questions and explanations of the guide, one line each, with a search. The guide is the only
 // place they're written; this page reads them from there.
-import { make } from "./app.js";
+import { $, make } from "./core.js";
 
-const $ = (q) => document.querySelector(q);
 const plain = (s) => s.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // Words that are in every question say nothing about which one you mean.
 const SMALL = new Set("a an and are can do does for from how i in is it me my of on or the to what when where which why with".split(" "));

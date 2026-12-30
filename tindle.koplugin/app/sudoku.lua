@@ -8,7 +8,7 @@ local Blitbuffer = require("ffi/blitbuffer")
 local px = Page.px
 local band, bor, bnot, lshift = bit.band, bit.bor, bit.bnot, bit.lshift
 
-local Sudoku = Page:extend{ place = "sudoku" }
+local Sudoku = Page:extend{ place = "puzzles", deep = true }
 local LEVELS = { { _("Easy"), 38 }, { _("Medium"), 31 }, { _("Hard"), 26 } }
 local CELL, X0, Y0
 
@@ -248,7 +248,7 @@ function Sudoku:below(y, digit)
         self:button(h.wrong and _("Clear it") or _("Put it in"), self.M + w + px(24), y + px(130), w, px(92), "apply", nil, true)
         return
     end
-    local tools = { { "i-undo", _("Undo"), "undo", #g.past == 0 }, { "i-erase", _("Erase"), "number" }, { "i-pencil", _("Notes"), "pencil", nil, self.pencil }, { "i-wand", _("Fill notes"), "fill" }, { "i-bulb", _("Hint"), "hint" } }
+    local tools = { { "i-undo", _("Undo"), "undo", #g.past == 0 }, { "i-erase", _("Erase"), "number" }, { "i-pencil", _("Notes"), "pencil", nil, self.pencil }, { "i-bulb", _("Hint"), "hint" } }
     local w = (W - 2 * X0) / #tools
     for i, t in ipairs(tools) do
         local x = X0 + (i - 0.5) * w
@@ -275,9 +275,11 @@ function Sudoku:below(y, digit)
     end
 end
 
+function Sudoku:back() self.app:go("puzzles") end
+
 function Sudoku:lobby()
     local W, M, g, st = self.W, self.M, self.game, stats()
-    local land = self:header(_("Sudoku"), "sudoku", 127, px(262), self:via(), { moon = { 0.72, 62, 36 } })
+    local land = self:header(_("Sudoku"), "sudoku", 127, px(262), _("Puzzles"), { moon = { 0.72, 62, 36 } })
     for i, at in ipairs{ 0.6, 0.66, 0.93 } do self:plant(land, Scene.tree("todo", os.date("*t").month), at, 50 + i * 6, 1 + i % 2, 0x66, i == 2) end
     local y = px(286)
     if g and g.done then
@@ -334,6 +336,7 @@ function Sudoku:write(i, n)
     if g.daily == today then st.days[today] = true end
     Store.keep("sudoku_stats", st)
     Store.autoDone("sudoku", today)
+    Store.autoDone("puzzle", today)
     self.lock, self.at = nil, nil
 end
 
@@ -351,9 +354,6 @@ function Sudoku:tapped(what, arg)
     elseif what == "undo" then
         local last = table.remove(g.past)
         if last then g.cells, g.notes = last.cells, last.notes end
-    elseif what == "fill" then
-        self:remember()
-        for i = 1, 81 do g.notes[i] = g.cells[i] == 0 and self:possible(i) or 0 end
     elseif what == "hint" then self.hint = not self.hint and self:think() or nil
     elseif what == "apply" and self.hint then
         local h = self.hint

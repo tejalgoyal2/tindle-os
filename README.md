@@ -12,13 +12,13 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 
 - **Today:** the month in a look you choose, with your to-dos and habits. One tap away, the whole month with everything in it. Home can open either, or the library.
 - **Library:** your books drawn as a bookcase, with tags. Manga stand as boxes, covers or numbered spines, and open as a list, covers or numbers.
-- **In a book:** one line on top with the title, time, page and battery, and a reading bar with single pages, chapters and the light. Text, bookmarks and the rest are under More. Only one chapter stays in memory.
-- **Manga:** hold a page to look closer, with a small map of the page. The next chapter is there without a loading note. Pages made for the screen are shown dot for dot, and thin letters can be made crisp or bold.
+- **In a book:** the time in the corner, a line with the title, page and battery if you like, and a reading bar with single pages, chapters and the light. Text, bookmarks and the rest are under More. Only one chapter stays in memory.
+- **Manga:** hold a page to look closer, with a small map of the page in the corner you choose. The next chapter is there without a loading note. Pages made for the screen are shown dot for dot, and thin letters can be made crisp or bold.
 - **Habits:** two weeks of boxes to tick, or a year of small squares. Some habits, like reading, tick themselves.
 - **Words:** 126 everyday words with how to say them, and 23 sound lessons.
-- **Sudoku:** puzzles made on the Kindle, hints that explain themselves, and a puzzle for each day.
+- **Puzzles:** Sudoku, Campsite, Day and night, Five letters and Pairs. Made on the Kindle, with hints that explain themselves, and a new one each day.
 - **Focus, Music, Claude:** a focus timer, buttons for Spotify playing somewhere else, and how much of your Claude plan is used. Any extra page can be moved or switched off.
-- **System:** a battery estimate, memory, and what takes up storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
+- **System:** the right time even where time zones changed, a battery estimate that says what it is made of, memory, and what takes up storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
 - **Looks:** two on the Kindle and twelve more on the website, sleep screens that never show your to-dos, and a desk clock.
 - **Updates over Wi-Fi:** if a new version can't start, the last one that worked comes back.
 
@@ -39,7 +39,7 @@ If KOReader will not start, delete `koreader/plugins/tindle.koplugin` over USB a
 
 ## Your own website (optional)
 
-Tindle OS works without a website. With one, you get your Kindle's settings and its numbers next to a live copy of its screen, send books and articles, fit manga to the screen, add to-dos from a computer or phone, and get new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
+Tindle OS works without a website. With one, you have a box that takes to-dos, links and books and shows what is on the way to the Kindle, every setting next to a live copy of its screen, manga fitted to the screen, and new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
 
 ## How it's built
 

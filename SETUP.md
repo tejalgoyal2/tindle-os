@@ -39,15 +39,15 @@ The site is meant to stay within Cloudflare's free plan, where going over a limi
 
 ## Connect the Kindle
 
-1. On your website, open Settings and choose **Connect a Kindle**. It shows a code.
-2. On the Kindle, open **More**, then **Your website**.
+1. On your website, open **Kindle**, then **Sync and connections**, and choose **Connect a Kindle**. It shows a code.
+2. On the Kindle, open **More**, **Connection**, then **Connect your website**.
 3. Type your site's address (replace the one already filled in) and the code.
 
-After that, tap **Sync** under **More** to swap changes, fetch books and get anything new. The Kindle also does this by itself, at most once a day, when you open or wake it. It turns Wi-Fi on for that and off again afterwards. Below 15% battery it waits, unless it is charging.
+After that, tap **Sync** under **More** to swap changes, fetch books and get anything new. The Kindle also does this by itself, once a day unless you choose every few hours or never, when you open or wake it. It turns Wi-Fi on for that and off again afterwards. Below 15% battery it waits, unless it is charging.
 
 ## Updates
 
-The Kindle app travels inside your website. To send a new version, get the newer code (or change it yourself) and run `npm run deploy` in `website`. The Kindle offers it at the next Sync. It checks every file before changing over, and if the new version can't start, the one before it comes back. The reason shows up on the website under Settings.
+The Kindle app travels inside your website. To send a new version, get the newer code (or change it yourself) and run `npm run deploy` in `website`. The Kindle offers it at the next Sync. It checks every file before changing over, and if the new version can't start, the one before it comes back. The reason shows up on the website, on Home.
 
 Each version has a name, in `app/version`, and a number that only counts updates. The Kindle only takes one with a higher number than its own.
 
@@ -60,7 +60,7 @@ Updates never change `main.lua`, the small starter file. A change there has to b
 
 ## Your calendar
 
-A calendar link opens the whole calendar for anyone who has it, so treat it like a password. For iCloud, make a separate calendar for what you want on the Kindle, then on an iPhone: **Calendar**, **Calendars**, the **i** next to it, turn on **Public Calendar**, **Share Link**, **Copy**. Paste it on your website under **Settings**, **Your calendar**. The server keeps it, reads the calendar for you, and never shows the link again. To take access away, turn **Public Calendar** off.
+A calendar link opens the whole calendar for anyone who has it, so treat it like a password. For iCloud, make a separate calendar for what you want on the Kindle, then on an iPhone: **Calendar**, **Calendars**, the **i** next to it, turn on **Public Calendar**, **Share Link**, **Copy**. Paste it on your website under **Kindle**, **Sync and connections**, **Your calendar**. The server keeps it, reads the calendar for you, and never shows the link again. To take access away, turn **Public Calendar** off.
 
 ## Music and Claude usage (optional)
 

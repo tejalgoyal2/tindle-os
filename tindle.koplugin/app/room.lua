@@ -73,7 +73,8 @@ function Room.ahead(ui, file, crisp, before)
     local dimen, fit = zooming and zooming.dimen, zooming and zooming.zoom_mode
     local fits = dimen and (fit == "page" or fit == "pagewidth") and view and not view.page_scroll and (not view.footer_visible or view.footer.settings.reclaim_height)
     local state = view and view.state or {}
-    local W, H, gamma, sat = dimen and dimen.w, dimen and dimen.h, state.gamma or 1, state.saturation or 1
+    local top = Line.high(ui) -- the page goes below the line
+    local W, H, gamma, sat = dimen and dimen.w, dimen and dimen.h - top, state.gamma or 1, state.saturation or 1
     local mode, cleanup = now.render_mode, now.configurable and now.configurable.background_cleanup
     local pid, pipe = ffiutil.runInSubProcess(function(_pid, out)
         pcall(before)
@@ -109,7 +110,7 @@ function Room.ahead(ui, file, crisp, before)
         local store, told = pages(), pipe and tries < 60 and ffiutil.readAllFromFD(pipe) or ""
         if store then store:refreshSnapshot() end
         local page, count, hash = told:match("^(%d+) (%d+) (.+)$")
-        if hash and ready == file then first = { file = file, page = tonumber(page), count = tonumber(count), hash = hash } end
+        if hash and ready == file then first = { file = file, page = tonumber(page), count = tonumber(count), hash = hash, top = top } end
     end
     Safe.later(1, "the next chapter", done)
 end
@@ -118,16 +119,16 @@ end
 function Room.show(ui, file)
     local it, all, screen = first, pages(), Device.screen
     first = nil
-    if not it or it.file ~= file or not all or not screen.refreshPartial then return false end
+    if not it or it.file ~= file or not all or not screen.refreshPartial or it.top ~= Line.high(ui) then return false end
     local tile = all:check(it.hash, require("document/tilecacheitem"))
     if not tile or not tile.bb then return false end
     local W, H, bb = screen:getWidth(), screen:getHeight(), screen.bb
     local w, h = math.min(W, tile.bb:getWidth()), math.min(H, tile.bb:getHeight())
     bb:paintRect(0, 0, W, H, require("ffi/blitbuffer").COLOR_WHITE)
     local how = ui.document and ui.document.sw_dithering and "ditherblitFrom" or "blitFrom" -- as KOReader will do it
-    bb[how](bb, tile.bb, math.floor((W - w) / 2), math.floor((H - h) / 2), 0, 0, w, h)
+    bb[how](bb, tile.bb, math.floor((W - w) / 2), it.top + math.floor(math.max(0, H - it.top - h) / 2), 0, 0, w, h)
     local item = require("tindle/library").find(file)
-    if item and item.series then Line.draw(bb, 0, 0, { name = Line.name(item), page = it.page, count = it.count, back = ui.view and ui.view.inverse_reading_order }) end
+    if item and item.series then Line.draw(bb, { name = Line.name(item), page = it.page, count = it.count, back = ui.view and ui.view.inverse_reading_order }, { view = { page_scroll = ui.view and ui.view.page_scroll } }) end
     screen:refreshPartial(0, 0, W, H)
     return true
 end

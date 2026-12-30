@@ -1,19 +1,18 @@
 // Tags for books and series. One record each, "s:tag:<name>", holding what's in it: a book by its
 // id, a whole series or folder as "=<its name>".
-import { make } from "./app.js";
+import { $, make, put as send, state } from "./core.js";
 import { tagName } from "./rules.js";
 
-const $ = (q, from = document) => from.querySelector(q);
 const MOST = 500; // ids in one tag: a record has to stay small
-let state, picked = null, renaming = false, item = null;
+let picked = null, renaming = false, item = null;
 
 export function tagsOf(book) {
   return [...book.s].filter(([k, v]) => k.startsWith("tag:") && !v.gone)
     .map(([k, v]) => ({ name: k.slice(4), ids: Array.isArray(v.ids) ? v.ids : [] })).sort((a, b) => a.name.localeCompare(b.name));
 }
 const find = (name) => tagsOf(state.book).find((t) => t.name.toLowerCase() === name.toLowerCase());
-const save = (name, ids) => state.put("s:tag:" + name, { ids });
-const drop = (name) => state.put("s:tag:" + name, { ids: [], gone: true });
+const save = (name, ids) => send("s:tag:" + name, { ids }, ["ids", "gone"]);
+const drop = (name) => send("s:tag:" + name, { ids: [], gone: true });
 const BAD = "A tag is 1 to 24 characters, without | or :.";
 
 const chip = (text, on, pick, key) => { const b = make("button", { type: "button", textContent: text, onclick: pick }); b.dataset.f = key; if (on != null) b.setAttribute("aria-pressed", on); return b; };
@@ -36,14 +35,14 @@ function row(id) {
   item = id;
   const at = $("#tags");
   at.hidden = false;
-  $("form", at).hidden = !id; $(".picks", at).hidden = !id;
+  $("form", at).hidden = !id; $(".chips", at).hidden = !id;
   $(".quiet", at).textContent = id ? "" : "You can tag it once it's on the Kindle.";
   if (!id) return;
-  $(".picks", at).replaceChildren(...tagsOf(state.book).map((t) => {
+  $(".chips", at).replaceChildren(...tagsOf(state.book).map((t) => {
     const on = t.ids.includes(id);
     return chip(t.name, on, () => put(t.name, id, !on), "has=" + t.name);
   }));
-  $(".picks", at).hidden = !$(".picks", at).childElementCount;
+  $(".chips", at).hidden = !$(".chips", at).childElementCount;
 }
 function put(name, id, on) {
   const ids = (find(name)?.ids ?? []).filter((x) => x !== id);
@@ -55,8 +54,7 @@ export const tags = {
   bar, row,
   clear() { $("#tags .problem").textContent = ""; $("#tags form").reset(); },
   get picked() { return picked; },
-  start(s) {
-    state = s;
+  start() {
     const form = $("#tag-form"), problem = $("#tag-bar .problem"), done = () => { renaming = false; form.reset(); problem.textContent = ""; state.draw(); };
     $("button[type=button]", form).onclick = done;
     $("#tag-rename").onclick = () => { renaming = true; problem.textContent = ""; state.draw(); $("input", form).value = picked; $("input", form).focus(); };

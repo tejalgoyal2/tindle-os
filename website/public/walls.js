@@ -1,18 +1,17 @@
 // Wallpapers. A picture becomes exactly the Kindle's own screen, in its own sixteen greys, before it's
 // sent: the Kindle then shows it pixel for pixel. What you see while you place it is the real thing.
 import { edges, fitted, inside, lightness, png, toGreys } from "./greys.js";
-import { make } from "./app.js";
-import { picks } from "./features.js";
+import { $, api, change, make, plain, state, stir, took } from "./core.js";
+import { action, picks } from "./parts.js";
 
-const $ = (q, from = document) => from.querySelector(q);
-let state, shown, title = "", at = { x: 0.5, y: 0.5 }, asked = false, fill = true, on = null;
+let shown, title = "", at = { x: 0.5, y: 0.5 }, asked = false, fill = true, on = null;
 let img = null; // the picture being placed: { big, small }, each { g, w, h }; `exact` when it has the screen's
 // size, so nothing is cut off or resized; `made` when it's in the sixteen greys too, like a manga page from a converter
 let drawer = null; // prints.js, once it's here
 // The controls go in whole steps; this is what a step means to the picture.
 const STEP = { zoom: (v) => 1 + v * 0.3, light: (v) => v / 5, contrast: (v) => v / 10 };
 const knob = (n) => STEP[n](Number($(`#tune [name=${n}]`).value));
-const wants = () => { const { at: _, ...s } = state.book.s.get("sleep") ?? {}; return { show: "mix", ...s }; };
+const wants = () => ({ show: "mix", ...plain("sleep") });
 // The Kindle's own screen, as it told us; until then, a Paperwhite's.
 const full = () => { const { w = 1272, h = 1696 } = state.about.device ?? {}; return [w, h]; };
 
@@ -47,7 +46,7 @@ function drawFit() {
   $("#tune [name=zoom]").closest("label").hidden = !fill;
 }
 async function open(file) {
-  const problem = $("#wall-part .problem");
+  const problem = $("#wall-problem");
   problem.textContent = "";
   const [w, h] = full();
   try { const b = await createImageBitmap(file); img = { big: pixels(b, b.width, b.height, 4000), small: pixels(b, b.width, b.height, 1300), exact: b.width === w && b.height === h }; b.close(); } catch { problem.textContent = "That picture couldn't be opened."; return; }
@@ -59,12 +58,12 @@ async function open(file) {
 }
 function clear() { img = null; hide(); $("#tune").disabled = true; }
 // Greys in, a picture on the Kindle's list out. What the Kindle shows while asleep stays as you set it.
-async function add(greys, w, h, name) { state.took(await state.api("pictures?name=" + encodeURIComponent(name), "POST", await png(greys, w, h))); state.draw(); }
+async function add(greys, w, h, name) { took(await api("pictures?name=" + encodeURIComponent(name), "POST", await png(greys, w, h))); stir(); state.draw(); }
 async function save() {
   const b = $("#save-wall"), [w, h] = full();
-  b.disabled = true; b.textContent = "Adding"; $("#wall-part .problem").textContent = "";
+  b.disabled = true; b.textContent = "Adding"; $("#wall-problem").textContent = "";
   await new Promise((r) => setTimeout(r, 30));
-  try { await add(greysAt(img.big, w, h), w, h, title); clear(); } catch (e) { $("#wall-part .problem").textContent = e.message; }
+  try { await add(greysAt(img.big, w, h), w, h, title); clear(); } catch (e) { $("#wall-problem").textContent = e.message; }
   b.disabled = false; b.textContent = "Add to Kindle";
 }
 
@@ -117,23 +116,21 @@ const SHOWS = { mix: "Your Kindle takes turns between these, your month and line
 export const wallpapers = {
   // Something else wants to be seen now.
   hide,
-  says() { const n = state.about.pictures?.length ?? 0; return n ? `${n} on the Kindle` : "None yet"; },
   draw() {
     const now = wants(), all = state.about.pictures ?? [], pinned = all.find((p) => p.id === now.wall), seen = state.about.kindle?.seen ?? 0;
-    const use = (o) => state.put("s:sleep", { ...now, ...o, own: true });
+    const use = (o) => change("sleep", { ...o, own: true });
     $("#wall-use").replaceChildren(!all.length ? "They show while your Kindle is asleep." : pinned && now.show === "walls" ? `Your Kindle always shows ${pinned.name || "one of these"} while it's asleep. ` : SHOWS[now.show] + " ",
       ...(!all.length ? [] : pinned && now.show === "walls" ? [make("button", { className: "plain", textContent: "Let them take turns", onclick: () => use({ wall: undefined }) })] : ["month", "line", "cover"].includes(now.show) ? [make("button", { className: "plain", textContent: "Show these instead", onclick: () => use({ show: "walls", wall: undefined }) })] : []));
     $("#gallery").replaceChildren(...all.map((p) => {
-      const always = pinned === p && now.show === "walls", b = (textContent, key, onclick) => { const n = make("button", { className: "plain", textContent, onclick, ariaLabel: `${textContent}: ${p.name}` }); n.dataset.f = `${key}.${p.id}`; return n; };
+      const always = pinned === p && now.show === "walls", b = (text, key, onclick) => action(text, onclick, `${key}.${p.id}`, `${text}: ${p.name}`);
       return make("div", { className: always ? "always" : "" }, make("button", { className: "see", ariaLabel: `Look at ${p.name}`, onclick: () => look(p) }, make("img", { src: "/api/pictures/" + p.id, alt: "", loading: "lazy" })),
         p.at > seen ? make("small", { textContent: "Arrives with the next sync" }) : null,
         make("div", { className: "row" }, always ? null : b("Only this one", "only", () => use({ wall: p.id, show: "walls" })),
-          b("Remove", "gone", async () => { if (!confirm(`Remove ${p.name || "this wallpaper"} from the Kindle?`)) return; try { state.took(await state.api("pictures/" + p.id, "DELETE")); if (now.wall === p.id) use({ wall: undefined }); else state.draw(); } catch (e) { $("#wall-part .problem").textContent = e.message; } })));
+          b("Remove", "gone", async () => { if (!confirm(`Remove ${p.name || "this wallpaper"} from the Kindle?`)) return; try { took(await api("pictures/" + p.id, "DELETE")); stir(); if (now.wall === p.id) use({ wall: undefined }); else state.draw(); } catch (e) { $("#wall-problem").textContent = e.message; } })));
     }));
-    $("#made").hidden = false;
   },
-  start(s, o) {
-    state = s; shown = o.shown;
+  start(o) {
+    shown = o.shown;
     $("#made").addEventListener("toggle", () => { if ($("#made").open) made(); });
     const c = $("#wall");
     $("#pick-wall").onclick = () => $("#wall-file").click();
@@ -144,8 +141,10 @@ export const wallpapers = {
       const { g, w, h } = img.small, p = img.exact ? { w, h } : inside(edges(g, w, h), w, h), k = Math.max(c.width / p.w, c.height / p.h) * knob("zoom"), sx = p.w * k - c.width, sy = p.h * k - c.height, keep = (v) => Math.min(1, Math.max(0, v));
       at = { x: sx > 1 ? keep(at.x - dx / sx) : 0.5, y: sy > 1 ? keep(at.y - dy / sy) : 0.5 }; preview();
     };
-    c.onpointerdown = (e) => { if (on === "own") c.setPointerCapture(e.pointerId); };
-    c.onpointermove = (e) => { if (c.hasPointerCapture(e.pointerId)) { const k = c.width / c.clientWidth; move(e.movementX * k, e.movementY * k); } };
+    let last = null; // where the finger was: how far it moved isn't told on every phone
+    c.onpointerdown = (e) => { if (on === "own") { c.setPointerCapture(e.pointerId); last = e; } };
+    c.onpointermove = (e) => { if (last && c.hasPointerCapture(e.pointerId)) { const k = c.width / c.clientWidth; move((e.clientX - last.clientX) * k, (e.clientY - last.clientY) * k); last = e; } };
+    c.onpointerup = c.onpointercancel = () => { last = null; };
     c.onkeydown = (e) => { const d = { ArrowLeft: [20, 0], ArrowRight: [-20, 0], ArrowUp: [0, 20], ArrowDown: [0, -20] }[e.key]; if (d && on === "own") { e.preventDefault(); move(...d); } };
   },
 };

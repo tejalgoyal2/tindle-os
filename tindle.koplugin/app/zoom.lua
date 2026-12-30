@@ -1,6 +1,7 @@
 --[[
 A closer look at a page. Hold your finger where you want to look, or tap Zoom in the reading bar. In a
 corner is the whole page, small, with a frame around the part you see: move the frame, or the page itself.
+When it's in the way, swipe the small page towards another corner. It stays there until you move it again.
 Only the part you see is drawn, straight from the file, so it's sharp and never more than one screenful.
 ]]
 local Geom = require("ui/geometry")
@@ -8,6 +9,7 @@ local GestureRange = require("ui/gesturerange")
 local UIManager = require("ui/uimanager")
 local Page = require("tindle/page")
 local Safe = require("tindle/safe")
+local Store = require("tindle/store")
 local _ = require("gettext")
 local px = Page.px
 
@@ -32,7 +34,11 @@ function Zoom:setup()
     self.maph = math.floor(MAP * size.h / size.w)
     -- Where to look, from 0 to 1 across the page and down it.
     local spot = self.spot
-    if spot then
+    local state, view = self.ui.view.state or {}, self.ui.view
+    if spot and state.zoom and state.offset and view.visible_area and view.getSinglePagePosition then -- where the page really is, also below the line on top
+        local on_page = view:getSinglePagePosition(spot)
+        spot = { x = on_page.x / size.w, y = on_page.y / size.h }
+    elseif spot then
         spot = { x = 0.5 + (spot.x - self.W / 2) / (size.w * self.fit), y = 0.5 + (spot.y - self.H / 2) / (size.h * self.fit) }
     else spot = { x = self.ui.view.inverse_reading_order and 1 or 0, y = 0 } end -- where the page begins
     self:aim(spot.x, spot.y)
@@ -67,11 +73,12 @@ function Zoom:compose()
     if part then self.bb:blitFrom(part, math.floor((self.W - vw) / 2), math.floor((self.H - vh) / 2), 0, 0, vw, vh) end
     if self.bare then return end
 
-    -- The whole page, out of the way of what you're looking at.
+    -- The whole page, in the corner you gave it.
     local mw, mh, edge = self.mapw, self.maph, px(8)
-    local mx = self.now.x < 0.5 and self.now.y > 0.5 and self.W - mw - KEY - px(40) or px(28)
-    local my = self.H - mh - px(36)
+    local right, top = Zoom.nook()
+    local mx, my = right and self.W - mw - KEY - px(40) or px(28), top and px(36) or self.H - mh - px(36)
     self.map = { x = mx, y = my }
+    self.box = { x = mx - edge, y = my - edge, w = mw + KEY + 2 * edge, h = mh + 2 * edge }
     self:rect(mx - edge, my - edge, mw + KEY + 2 * edge, mh + 2 * edge, self.WHITE, 14)
     self:frame(mx - edge, my - edge, mw + KEY + 2 * edge, mh + 2 * edge, 3, 14, self.GREY)
     local small = self:piece(0, 0, mw, mh, mw / self.size.w)
@@ -115,6 +122,33 @@ function Zoom:settle()
     self:show("partial")
 end
 
+-- The corner the small page is in: is it on the right, and is it at the top?
+function Zoom.nook()
+    local c = Store.file:readSetting("zoom_corner")
+    c = type(c) == "string" and c or "sw"
+    return c:sub(2, 2) == "e", c:sub(1, 1) == "n"
+end
+-- How far outside the small page a finger is, in dots. Nothing when it's on it.
+function Zoom:outside(pos)
+    local b = self.box
+    if not b then return math.huge end
+    return math.max(0, b.x - pos.x, pos.x - b.x - b.w, b.y - pos.y, pos.y - b.y - b.h)
+end
+-- Was this a push on the small page, towards another corner? Then it goes there. A finger that only slips
+-- over its edge while moving the frame doesn't count.
+function Zoom:toss(from, to)
+    if self.bare or not from or not to or self:outside(from) > 0 or self:outside(to) < px(70) then return false end
+    local right, top = Zoom.nook()
+    local dx, dy = to.x - from.x, to.y - from.y
+    local far = math.max(math.abs(dx), math.abs(dy))
+    if math.abs(dx) > far * 0.4 then right = dx > 0 end
+    if math.abs(dy) > far * 0.4 then top = dy < 0 end
+    Store.keep("zoom_corner", (top and "n" or "s") .. (right and "e" or "w"))
+    self.aimed, self.from = self.now, nil -- what you were looking at stays
+    self:show("ui")
+    return true
+end
+
 function Zoom:onMap(pos)
     return self.map and not self.bare and pos.x >= self.map.x and pos.x < self.map.x + self.mapw and pos.y >= self.map.y and pos.y < self.map.y + self.maph
 end
@@ -138,6 +172,7 @@ end
 -- Let go. The last bit of the way may not have been told while moving.
 function Zoom:drop(ges)
     if not self.from then return end
+    if self:toss(self.began, ges.pos) then return end
     if self.from == "map" and ges.pos then self:pointed(ges.pos)
     elseif self.began and ges.pos then self:pushed(ges.pos.x - self.began.x, ges.pos.y - self.began.y) end
     self:settle()
@@ -147,6 +182,8 @@ local AWAY = { north = { 0, -1 }, south = { 0, 1 }, east = { 1, 0 }, west = { -1
 function Zoom:fling(ges)
     local far, to = ges.distance or self.W / 2, ges.end_pos
     local way = AWAY[ges.direction]
+    local reach = to or way and { x = ges.pos.x + way[1] * far, y = ges.pos.y + way[2] * far }
+    if self:toss(ges.pos, reach) then return end
     if to and self:onMap(ges.pos) then self:pointed(to)
     elseif to then self:pushed(to.x - ges.pos.x, to.y - ges.pos.y)
     elseif way then self:pushed(way[1] * far, way[2] * far) end
@@ -167,6 +204,7 @@ local function heard(fn) return function(self, _arg, ges) Safe.call("zoom", fn, 
 Zoom.onTap = heard(Zoom.press)
 Zoom.onHold = heard(function(self) self:shut() end)
 Zoom.onSwipe = heard(Zoom.fling)
+Zoom.onMultiswipe = heard(Zoom.fling) -- a quick drag that changed its mind on the way
 Zoom.onPan = heard(Zoom.drag)
 Zoom.onHoldPan = heard(Zoom.drag)
 Zoom.onPanRelease = heard(Zoom.drop)

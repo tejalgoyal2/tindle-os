@@ -39,6 +39,18 @@ function Shelves:setup()
     self.lib = Library.scan()
     self:sort()
 end
+-- A sync brought something or took something away.
+function Shelves:reload()
+    local name = self.group and self.group.name
+    Library.forget()
+    if name then
+        local found
+        for _i, list in ipairs{ Library.scan().books, Library.scan().articles } do for _j, s in ipairs(list) do if s.items and s.name == name then found = s end end end
+        if not found then return self.app:go("shelves") end
+        self.group = found
+    end
+    self:setup()
+end
 function Shelves:sort()
     self.planks = {}
     self.tags = self.group and {} or Tags.all()

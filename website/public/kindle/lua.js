@@ -260,6 +260,7 @@ export const G = {
 export function toLua(x) {
   if (x === null || x === undefined) return undefined;
   if (typeof x === "string") return bytes(x);
+  if (x instanceof Table) return x;
   if (Array.isArray(x)) return new Table(x.map(toLua));
   return typeof x === "object" ? new Table(null, Object.entries(x).map(([k, v]) => [bytes(k), toLua(v)])) : x;
 }

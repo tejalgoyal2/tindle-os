@@ -1,18 +1,30 @@
 // The same rules the Kindle follows (tindle/store.lua), plus reading a typed sentence.
 const pad = (n) => String(n).padStart(2, "0");
 export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// Your time zone, and when it changes in the next year or so: the Kindle and the calendar go by this, because
+// your browser is told when a country changes its mind about summer time, and they aren't.
+export function zone(now = Date.now()) {
+  const ahead = (ms) => -new Date(ms).getTimezoneOffset(), from = now - 40 * 864e5, turns = [[Math.floor(from / 1000), ahead(from)]];
+  for (let day = 1; day <= 440; day++) {
+    let low = from + (day - 1) * 864e5, high = from + day * 864e5;
+    if (ahead(low) === ahead(high)) continue;
+    while (high - low > 1000) { const mid = Math.floor((low + high) / 2); if (ahead(mid) === ahead(low)) low = mid; else high = mid; }
+    turns.push([Math.round(high / 1000), ahead(high)]);
+  }
+  return { name: Intl.DateTimeFormat().resolvedOptions().timeZone, turns };
+}
 export const date = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d, 12); };
 export const shift = (day, n) => { const d = date(day); d.setDate(d.getDate() + n); return iso(d); };
 export const weekday = (day) => date(day).getDay() + 1; // 1 = Sunday, as on the Kindle
 
 export const guessAuto = (text) =>
-  /\bread(ing)?\b/i.test(text) ? "read" : /\bsudoku\b/i.test(text) ? "sudoku" : /\bwords?\b|\bvocab/i.test(text) ? "words" : undefined;
+  /\bread(ing)?\b/i.test(text) ? "read" : /\bsudoku\b/i.test(text) ? "sudoku" : /\bpuzzles?\b/i.test(text) ? "puzzle" : /\bwords?\b|\bvocab/i.test(text) ? "words" : undefined;
 
 export const due = (t, day) =>
   t.kind === "habit" && t.day <= day && !(t.gone && t.gone <= day) && (!t.on || t.on.includes(weekday(day)));
 
 export class Book {
-  constructor() { for (const k of "tmehwrbs") this[k] = new Map(); this.index(); }
+  constructor() { for (const k of "tmehwrbsf") this[k] = new Map(); this.index(); }
   take(changes) {
     for (const c of changes) {
       const where = this[c.key[0]], id = c.key.slice(2);
@@ -40,7 +52,8 @@ export class Book {
       if (show) out.push({ ...t, id });
     }
     const order = { event: 1, todo: 2, habit: 3 };
-    return out.sort((a, b) => order[a.kind] - order[b.kind] || (a.time ?? "~").localeCompare(b.time ?? "~") || a.at - b.at);
+    const when = (t) => t.time ?? "~"; // letter by letter, as Lua does it: in a dictionary "~" comes before the digits
+    return out.sort((a, b) => order[a.kind] - order[b.kind] || (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : a.at - b.at));
   }
   streak(id, today) {
     const t = this.t.get(id);
@@ -104,12 +117,12 @@ export function understand(input, today, day = today) {
 }
 
 // Where each extra is on the Kindle. The bar has room for three: past that, the later ones are under More.
-const EXTRAS = { habits: "bar", words: "bar", sudoku: "bar", focus: "more", music: "off", claude: "off" };
+const EXTRAS = { habits: "bar", words: "bar", puzzles: "bar", focus: "more", music: "off", claude: "off" };
 export function featuresOf(book) {
   const rec = book.s.get("features") ?? {}, out = {};
   let bar = 0;
   for (const [id, otherwise] of Object.entries(EXTRAS)) {
-    const v = ["bar", "more", "off"].includes(rec[id]) ? rec[id] : otherwise;
+    const set = rec[id] ?? (id === "puzzles" ? rec.sudoku : undefined), v = ["bar", "more", "off"].includes(set) ? set : otherwise;
     out[id] = v === "bar" && ++bar > 3 ? "more" : v;
   }
   return out;

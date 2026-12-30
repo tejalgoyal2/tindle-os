@@ -4,7 +4,7 @@ local Store = require("tindle/store")
 local _ = require("gettext")
 
 local Features = { LIST = {
-    { "habits", _("Habits"), "bar" }, { "words", _("Words"), "bar" }, { "sudoku", _("Sudoku"), "bar" },
+    { "habits", _("Habits"), "bar" }, { "words", _("Words"), "bar" }, { "puzzles", _("Puzzles"), "bar" },
     { "focus", _("Focus"), "more" }, { "music", _("Music"), "off" }, { "claude", _("Claude"), "off" },
 } }
 local MOST = 3 -- as many as fit next to Today, Library and More
@@ -13,7 +13,7 @@ function Features.where(name)
     local set = Store.settings.features or {}
     for _i, f in ipairs(Features.LIST) do
         if f[1] == name then
-            local at = set[name]
+            local at = set[name] or name == "puzzles" and set.sudoku or nil -- what it was called when there was only one
             return (at == "bar" or at == "more" or at == "off") and at or f[3]
         end
     end
