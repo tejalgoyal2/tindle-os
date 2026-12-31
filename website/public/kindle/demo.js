@@ -64,7 +64,7 @@ export function demo() {
   // One surprise the first time somebody taps Sync.
   const news = [["Meditations", "Marcus Aurelius"], ["Little Women", "Louisa May Alcott"]];
   return {
-    settings, files, site: "your-own.website", synced: now() - 7400,
+    settings, files, site: "your-own.website", synced: Math.max(now() - 7400, Math.ceil(new Date().setHours(0, 0, 1) / 1000)), // always today, or it would sync by itself and spoil the surprise
     book: (file) => { const name = file.split("/").pop().replace(/\.\w+$/, ""); return about[name] ?? { title: name, text: ["This is where your book would open."] }; },
     sync(kindle) { const got = news.splice(0, 1).map(([title, author]) => { kindle?.files.set(bytes(`${ROOT}Books/${title}.epub`), { data: "", size: 500000, at: now() }); about[title] = { title, by: author, text: [`${title} just arrived from the website. That's all sending a book takes.`] }; return { name: title }; }); return got; },
     covers: (id, tools) => { const c = covers.get(id); return c && cover(c, tools); },
