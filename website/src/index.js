@@ -98,8 +98,10 @@ export default {
     }
     if (url.pathname === "/release") return release(env);
     if (!url.pathname.startsWith("/api/")) {
-      // For now the site is for its owner: the front door goes to /my. The homepage is at /?home.
-      if (url.pathname === "/" && !url.searchParams.has("home")) return new Response(null, { status: 302, headers: { location: "/my", "cache-control": "no-store" } });
+      // The front door goes to your own page, and the homepage is at /?home. With FRONT set to "home" whoever isn't signed
+      // in sees the homepage right away; that's for the one site that shows Tindle OS to everybody.
+      const guest = env.FRONT === "home" && !/(?:^|; )(?:__Host-)?tindle=/.test(request.headers.get("cookie") ?? "");
+      if (url.pathname === "/" && !guest && !url.searchParams.has("home")) return new Response(null, { status: 302, headers: { location: "/my", "cache-control": "no-store" } });
       return env.ASSETS.fetch(request);
     }
     // Without a password, a code or a key there's nothing to ask in there.

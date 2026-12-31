@@ -21,7 +21,7 @@ const temp = mkdtempSync(join(tmpdir(), "tindle-test-"));
 const config = JSON.parse(readFileSync(at("wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
 config.main = at(config.main);
 config.assets.directory = at(config.assets.directory);
-config.vars = { PASSWORD: password, MUSIC_ACCOUNTS: `http://127.0.0.1:${SPOTIFY}`, MUSIC_API: `http://127.0.0.1:${SPOTIFY}` };
+config.vars = { PASSWORD: password, FRONT: "home", MUSIC_ACCOUNTS: `http://127.0.0.1:${SPOTIFY}`, MUSIC_API: `http://127.0.0.1:${SPOTIFY}` };
 const configs = ["-c", join(temp, "wrangler.json")];
 if (!real) {
   delete config.browser;
@@ -121,11 +121,10 @@ const kindle = { authorization: "Bearer " + key };
 assert.equal((await hit("pair", "POST", { code })).status, 403, "a code works once");
 assert.equal((await hit("sync", "POST", {}, kindle)).status, 403, "the Kindle's key can't use the website's side");
 
-// The front door goes to your own page, signed in or not; the homepage is one step aside.
-for (const headers of [{}, web]) {
-  const r = await fetch(base + "/", { headers, redirect: "manual" });
-  assert.equal(r.status, 302); assert.equal(new URL(r.headers.get("location"), base).pathname, "/my");
-}
+// The front door goes to your own page when you're signed in. Everybody else sees the homepage, on the site that wants that.
+{ const r = await fetch(base + "/", { headers: web, redirect: "manual" }); assert.equal(r.status, 302); assert.equal(new URL(r.headers.get("location"), base).pathname, "/my"); }
+{ const r = await fetch(base + "/", { redirect: "manual" }); assert.equal(r.status, 200); assert.match(await r.text(), /<h1>Tindle OS<\/h1>/, "a guest gets the homepage"); }
+assert.match(await (await fetch(base + "/setup.txt")).text(), /NEVER HAPPEN/, "and an AI its instructions");
 const front = await fetch(base + "/?home");
 assert.match(await (await fetch(base + "/?home", { headers: web })).text(), /<h1>Tindle OS<\/h1>/, "the homepage is still there");
 assert.equal((await fetch(base + "/guide")).status, 200); assert.equal((await fetch(base + "/release")).status, 200);

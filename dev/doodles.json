@@ -1,0 +1,12 @@
+{
+ "walls": {
+  "all": "leaf umbrella cloud-sun cloud-rain cloud-lightning snowflake mountain flower waves fish smile rocket trophy crown gem telescope planet orbit atom bone book book-open coffee brush pencil magnet hourglass alarm-clock camera headphones music moon-star star heart sparkles key gift anchor paw-print tree footprints popcorn sailboat car plane compass map lightbulb egg milk peanut burger drink pizza-slice salad bowl apple banana beer cake-slice candy carrot cherry citrus cookie croissant cup-soda drumstick grape ice-cream-cone lollipop martini sandwich wine armchair castle church tent-tree tree-palm trees tree-deciduous mountain-snow rainbow signpost thermometer-sun satellite radio tv clapperboard bot palette scissors flame bug tooth brain wand-sparkles",
+  "snacks": "egg milk peanut burger drink pizza-slice salad bowl apple banana beer cake cake-slice candy carrot cherry citrus cookie cooking-pot croissant cup-soda drumstick grape ham ice-cream-cone lollipop martini sandwich soup wine toast popcorn coffee utensils cloche beef wheat fish",
+  "night": "moon-star star sparkles rocket planet orbit satellite satellite-dish telescope atom cloud-moon sun",
+  "outside": "leaf umbrella cloud-sun cloud-rain snowflake mountain mountain-snow flower waves fish tent tent-tree tree trees tree-deciduous tree-palm footprints compass map sailboat anchor flame signpost rainbow paw-print sun droplet"
+ },
+ "looks": {
+  "stamps": "anchor apple bone book-open camera candy carrot castle cherry cloud-rain coffee compass cookie crown fish flower gem headphones hourglass ice-cream-cone key leaf lightbulb moon-star mountain-snow music paw-print peanut planet rocket sailboat snowflake star telescope tent tree tree-palm trophy umbrella plane",
+  "snacks": "egg milk peanut burger drink pizza-slice salad bowl apple banana cake cake-slice candy carrot cherry citrus cookie croissant cup-soda drumstick grape ham ice-cream-cone lollipop sandwich soup toast popcorn coffee fish wheat cloche"
+ }
+}

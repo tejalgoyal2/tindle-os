@@ -41,7 +41,7 @@ up)
     tindle-ko Xvfb :99 -screen 0 1272x1696x24 >/dev/null
   run ;;
 down) docker rm -f "$C" >/dev/null ;;
-again) x pkill -f reader.lua || true; for _ in $(seq 1 40); do x pgrep -f reader.lua >/dev/null || break; sleep 0.1; done; run ;;
+again) x pkill -f reader.lua || true; for _ in $(seq 1 40); do x pgrep -f reader.lua >/dev/null || break; sleep 0.1; done; x pkill -9 -f reader.lua || true; run ;; # the robot of dev/test/monkey.lua won't let it quit
 tap) x xdotool mousemove "$2" "$3" mousedown 1 sleep 0.08 mouseup 1; sleep "${4:-0.7}" ;;
 hold) x xdotool mousemove "$2" "$3" mousedown 1 sleep 0.9 mouseup 1; sleep 0.7 ;;
 swipe) x xdotool mousemove "$2" "$3" mousedown 1 mousemove "$4" "$5" sleep 0.05 mouseup 1; sleep 0.8 ;;

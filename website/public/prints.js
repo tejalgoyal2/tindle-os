@@ -1,8 +1,10 @@
 // Wallpapers the website draws itself: greys only, the top kept calm, and the same seed gives the
 // same picture. Everything is measured against the screen, so small and large look alike.
+import { page } from "./doodles.js";
 const { PI, abs, ceil, cos, floor, hypot, max, min, sin, sqrt } = Math, TAU = 2 * PI;
 
 export const prints = [
+  { id: "doodles", title: "Bored in class", kind: "doodles" }, { id: "chalk", title: "On the blackboard", kind: "doodles" }, { id: "snacks", title: "Shopping while hungry", kind: "doodles" }, { id: "outside", title: "Out all day", kind: "doodles" }, { id: "space", title: "Up all night", kind: "doodles" },
   { id: "ridge", title: "Under the moon", kind: "walker" }, { id: "rain", title: "Rain on the way", kind: "walker" }, { id: "bridge", title: "The old bridge", kind: "walker" },
   { id: "snow", title: "First tracks", kind: "walker" }, { id: "rest", title: "A long rest", kind: "walker" },
   { id: "woven", title: "Half woven", kind: "abstract" }, { id: "stones", title: "Five stones", kind: "abstract" }, { id: "cuts", title: "Paper", kind: "abstract" }, { id: "brush", title: "Three strokes", kind: "abstract" }, { id: "leaves", title: "Leaves", kind: "abstract" },
@@ -340,10 +342,13 @@ const draws = {
   },
 };
 
+for (const [id, theme, dark] of [["doodles", "all"], ["chalk", "all", true], ["snacks", "snacks"], ["outside", "outside"], ["space", "night", true]]) draws[id] = (c, w, h, roll, u, seed) => page(c, w, h, theme, seed, roll, dark, (tall, tone, flip) => person(c, 0, 0, tall, tone, { flip }));
+
 // Paint one over the whole canvas. An id nobody knows gives the first.
 export function draw(c, w, h, id, seed = 1) {
   c.save();
   c.globalAlpha = 1; c.lineJoin = "round"; c.lineCap = "butt";
-  (draws[id] ?? draws.ridge)(c, w, h, dice(1 + (abs(floor(seed)) % 1e6)), w / 632);
+  const found = (draws[id] ?? draws.ridge)(c, w, h, dice(1 + (abs(floor(seed)) % 1e6)), w / 632, seed);
   c.restore();
+  return found;
 }

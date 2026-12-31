@@ -1,0 +1,15 @@
+{
+  // For the "Deploy to Cloudflare" button, which looks for the settings here. If you work on Tindle OS from a computer, use
+  // `npm run deploy` in website/ instead: that has settings of its own.
+  "name": "tindle-os",
+  "main": "website/src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "website/public", "binding": "ASSETS", "run_worker_first": ["/", "/my", "/api/*", "/release"] },
+  "rules": [{ "type": "Data", "globs": ["**/*.pack"], "fallthrough": true }],
+  "browser": { "binding": "BROWSER" },
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }],
+  "vars": { "REPO": "tejalgoyal2/tindle-os" }
+}

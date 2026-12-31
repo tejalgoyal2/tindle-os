@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.4
+
+Looks
+- Three new ones. Stamps: an album page for every month, with a postmark on every day that's gone. Snacks: a vending machine that gives you one a day. Sheet music: a note for every day, higher the longer you read.
+- Five wallpapers full of doodles, never the same page twice. The walker hides in every one of them. The small drawings are made from Matita's icons.
+
+On the Kindle
+- System says whether Amazon's updater can still start.
+- Map of this Kindle, also under System, writes a list of every folder and what it's for into a text file you can read over USB. It only looks.
+
+For everybody else
+- The homepage is drawn in flat colours with the Kindle's own ink, and the walker comes along as you read. There's a page of doodles with somebody to find.
+- Three ways to set it up: only the Kindle, with a website of your own at the press of a button, or with an AI that has its own instructions. They show up once the project is public.
+
 ## 2.3
 
 Looks

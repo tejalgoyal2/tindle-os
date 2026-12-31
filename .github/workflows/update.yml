@@ -1,0 +1,27 @@
+# For a copy made with the "Deploy to Cloudflare" button: fetches the newest Tindle OS into it. Cloudflare sees the change
+# and publishes it, and the Kindle gets it with its next Sync. Under Actions, choose "Get the newest version", "Run workflow".
+name: Get the newest version
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    if: github.repository != 'tejalgoyal2/tindle-os'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take everything from the original, except your own settings
+        run: |
+          git fetch --depth 1 https://github.com/tejalgoyal2/tindle-os main
+          git rm -rq --cached . && git clean -fdq -e .git
+          git checkout FETCH_HEAD -- .
+          git checkout HEAD -- .github wrangler.jsonc
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "You have the newest version." && exit 0
+          git commit -qm "The newest Tindle OS" && git push

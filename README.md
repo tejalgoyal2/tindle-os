@@ -2,11 +2,11 @@
 
 Tindle OS is a home for a jailbroken Kindle: your month, your books, your habits and a few small things to do, all in 16 greys. It runs as a KOReader plugin, and you can add your own private website that syncs with it.
 
-![The homepage: ten looks for the month, and a Kindle you can tap](docs/tindle.png)
+![The homepage: a landscape in flat colours, and a Kindle you can tap](docs/tindle.png)
 
 ## Try it
 
-Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in your browser. It runs the Kindle's own code, translated for the web.
+Open [the homepage](https://tindle.tgoyal.me) and use the whole system in your browser. It runs the Kindle's own code, translated for the web.
 
 ## What it does
 
@@ -19,7 +19,7 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 - **Puzzles:** Sudoku, Campsite, Day and night, Five letters and Pairs. Made on the Kindle, with hints that explain themselves, and a new one each day.
 - **Focus, Music, Claude:** a focus timer, buttons for Spotify playing somewhere else, and how much of your Claude plan is used. Any extra page can be moved or switched off.
 - **System:** the right time even where time zones changed, a battery estimate that says what it is made of, memory, and what takes up storage. KOReader's extras that Tindle OS doesn't need stay switched off, and one switch brings them back.
-- **Looks:** two on the Kindle and eight more on the website: a tear-off pad, a week planner, a bookshelf, a crossword and others. Also sleep screens that never show your to-dos, and a desk clock.
+- **Looks:** two on the Kindle and eleven more on the website: a tear-off pad, a stamp album, a vending machine, a line of sheet music and others. Also sleep screens that never show your to-dos, wallpapers full of doodles with somebody hiding in them, and a desk clock.
 - **Updates over Wi-Fi:** if a new version can't start, the last one that worked comes back.
 
 ## What you need
@@ -28,6 +28,12 @@ Open [the homepage](https://tindle.tgoyal.me/?home) and use the whole system in 
 - Tindle OS was made and tested for a Paperwhite with a 1272 x 1696 screen. Other screens should scale, but they are untested.
 
 ## Install
+
+Never done anything like this? Give this to ChatGPT, Claude or whichever AI you use:
+
+> Help me put Tindle OS on my Kindle. First read https://tindle.tgoyal.me/setup.txt, it has every step. Ask me which Kindle I have, whether it's jailbroken and what computer I use. Then give me one step at a time and wait until I say it worked. Never ask me for a password.
+
+Or do it yourself:
 
 1. Download `tindle-os-<version>.zip` from this repository's Releases page and unzip it.
 2. Connect the Kindle to your computer by USB.
@@ -39,7 +45,11 @@ If KOReader will not start, delete `koreader/plugins/tindle.koplugin` over USB a
 
 ## Your own website (optional)
 
-Tindle OS works without a website. With one, you have a box that takes to-dos, links and books and shows what is on the way to the Kindle, every setting next to a live copy of its screen, manga fitted to the screen, and new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone. [SETUP.md](SETUP.md) explains how.
+Tindle OS works without a website. With one, you have a box that takes to-dos, links and books and shows what is on the way to the Kindle, every setting next to a live copy of its screen, manga fitted to the screen, and new versions over Wi-Fi. It runs on a free Cloudflare account and it is yours alone.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/tejalgoyal2/tindle-os)
+
+The button copies this project to your GitHub account, asks for a password and puts the site online. [SETUP.md](SETUP.md) has the rest, and the way without the button.
 
 ## How it's built
 
@@ -52,7 +62,8 @@ Tindle OS works without a website. With one, you have a box that takes to-dos, l
 | `website/pack.mjs` | Packs the Kindle app into the Worker and gives it a version number. |
 | `looks/` | Extra calendar looks. One travels to the Kindle only when you choose it. |
 | `extras/` | A small program for a Mac that sends your Claude Code usage to your own site. |
-| `dev/` | Tools for running and testing without a Kindle. |
+| `dev/` | Tools for running and testing without a Kindle. `dev/doodles.mjs` turns icons into doodles. |
+| `wrangler.jsonc`, `package.json` | Only for the button above. |
 
 Nothing here uses outside libraries. Wrangler, Cloudflare's command line tool, is its only development dependency.
 
@@ -93,6 +104,6 @@ Either of the last two can lock you out of the jailbreak. Updating KOReader is f
 
 Tindle OS is licensed under [AGPL-3.0](LICENSE), because it is a plugin for KOReader, which is AGPL-3.0.
 
-The fonts are Kaisei Tokumin and Zen Kaku Gothic New, both under the SIL Open Font License. Their licences are in `tindle.koplugin/app/fonts/`. The books shown in the demo are out of copyright.
+The fonts are Kaisei Tokumin and Zen Kaku Gothic New, both under the SIL Open Font License. Their licences are in `tindle.koplugin/app/fonts/`. The small drawings in the doodles, the stamps and the snacks are made from [Matita](https://github.com/matita-dev/icons) (MIT, see `website/public/doodle-set.js` and `looks/MATITA.txt`). The books shown in the demo are out of copyright.
 
 Kindle is a trademark of Amazon. This project has nothing to do with Amazon or the KOReader team.

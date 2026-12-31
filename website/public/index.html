@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tindle OS, a hand-drawn home for your Kindle</title>
 <meta name="description" content="Your month, your books, a few habits and a puzzle, drawn by hand in sixteen greys for a jailbroken Kindle. Try the whole thing on this page.">
-<meta name="theme-color" content="#8fbbe0">
+<meta name="theme-color" content="#a9d3de">
 <meta property="og:title" content="Tindle OS"><meta property="og:description" content="A hand-drawn home for your Kindle. Try the whole thing in your browser."><meta property="og:type" content="website">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.png">
@@ -14,7 +14,7 @@
 <script type="module" src="/home.js"></script>
 </head>
 <body class="home">
-<div id="world" aria-hidden="true"><canvas></canvas><canvas></canvas><canvas id="air"></canvas></div>
+<div id="world" aria-hidden="true"><canvas></canvas><canvas></canvas><canvas id="air"></canvas><img id="walker" src="/art/walker.svg" alt=""></div>
 
 <div class="top-bar"><a class="name" href="/?home">Tindle OS</a><nav aria-label="This site"><a href="/guide">Guide</a><a href="#get" id="to-get">Get it</a><a href="/my">Sign in</a></nav></div>
 
@@ -77,8 +77,8 @@
 
   <section data-page="home" data-hour="10">
     <div>
-      <h2>Ten ways to see a month</h2>
-      <p>Pick one, and this page changes with it. Only the one you pick comes along to the Kindle, so it stays light.</p>
+      <h2>Thirteen ways to see a month</h2>
+      <p>A vending machine with a snack for every day. A stamp album. A line of music that goes higher the longer you read. Pick one, and this page changes with it. Only the one you pick comes along to the Kindle, so it stays light.</p>
       <div id="looks" role="group" aria-label="Looks"></div>
       <p class="quiet" id="look-says" aria-live="polite"></p>
     </div>
@@ -95,6 +95,15 @@
 </div>
 
 <div id="paper">
+  <section id="doodles">
+    <div class="head">
+      <h2>It doodles when it's bored</h2>
+      <p>Wallpapers for the sleeping screen, never the same page twice. The walker from the hills is hiding in every one of them. Find them.</p>
+      <p class="row"><button class="line" id="doodle-again">Another page</button><button class="line" id="doodle-dark" aria-pressed="false">On black</button> <span id="doodle-says" class="quiet" role="status"></span></p>
+    </div>
+    <canvas id="doodle" role="img" aria-label="A page full of small drawings: snacks, planets, tents and a bored robot. Somewhere between them stands somebody with a straw hat."></canvas>
+  </section>
+
   <section id="facts">
     <h2>What it's made of</h2>
     <dl>
@@ -103,21 +112,43 @@
       <div><dt><img src="/art/i-refresh.svg" alt="">Updates that can't lock you out</dt><dd>New versions arrive with a sync, are checked file by file, and change over in seconds. If one can't start, the version before it comes back by itself.</dd></div>
       <div><dt><img src="/art/d-cat.svg" alt="">Tested by robots</dt><dd>Before a release, a robot taps, swipes and opens books at random, more than a thousand times. If something does go wrong, that one tap is skipped and Tindle carries on.</dd></div>
       <div><dt><img src="/art/i-moon.svg" alt="">Nobody is watching</dt><dd>No account, no ads, no tracking. The Kindle only ever talks to your own website, and it works without one too.</dd></div>
-      <div><dt><img src="/art/i-pencil.svg" alt="">Made from scratch</dt><dd>The drawings, the puzzle makers, the hills and the little translator that runs the Kindle's code on this page were all written for it. No borrowed libraries.</dd></div>
+      <div><dt><img src="/art/i-pencil.svg" alt="">Made from scratch</dt><dd>The hills, the puzzle makers, the looks and the little translator that runs the Kindle's code on this page were all written for it, without outside libraries. Only the small things in the doodles, the stamps and the vending machine are somebody else's: they come from <a href="https://matita.dev">Matita</a>, which gives its icons away.</dd></div>
     </dl>
   </section>
 
   <section id="get">
     <h2>Get it</h2>
     <div id="released" hidden>
-      <ol>
-        <li><strong>You need a jailbroken Kindle with KOReader.</strong> It's made for the Paperwhite with a 1272 × 1696 screen. Others should scale, but nobody has tried yet.</li>
-        <li><strong>Download it</strong> and put the <code>tindle.koplugin</code> folder in <code>koreader/plugins</code> over USB.</li>
-        <li><strong>Start KOReader.</strong> Tindle OS opens by itself.</li>
-      </ol>
-      <p class="row"><a class="button" id="download" href="#">Download</a><a class="button line" id="code" href="#">See the code</a></p>
+      <p class="big-line">You need a jailbroken Kindle with KOReader on it. Then there are three ways, from quick to complete.</p>
+      <div id="ways">
+        <section>
+          <h3>Only the Kindle</h3>
+          <p class="quiet">Five minutes and a USB cable. No account, no server. Books go on the way they always did.</p>
+          <ol>
+            <li><a id="download" href="#">Download</a> it and unzip it.</li>
+            <li>Put the folder <code>tindle.koplugin</code> into <code>koreader/plugins</code> on the Kindle.</li>
+            <li>Eject it and start KOReader. Tindle OS opens by itself.</li>
+          </ol>
+        </section>
+        <section>
+          <h3>With a website of your own</h3>
+          <p class="quiet">A quarter of an hour more. It runs on Cloudflare's free plan, in your account, and nobody else can look inside. Books, wallpapers and new versions then come over Wi-Fi.</p>
+          <ol>
+            <li><a id="deploy" href="#">Put it on Cloudflare</a> and think of a password when it asks for one.</li>
+            <li>Sign in on your new website and choose <strong>Connect a Kindle</strong>. It shows a code.</li>
+            <li>On the Kindle: More, Connection, Connect your website. Type the address and the code.</li>
+          </ol>
+        </section>
+        <section>
+          <h3>With an AI next to you</h3>
+          <p class="quiet">Never done anything like this? Give this to ChatGPT, Claude or whichever you use. It asks which Kindle you have and goes one step at a time.</p>
+          <blockquote id="prompt"></blockquote>
+          <p><button id="copy">Copy it</button></p>
+        </section>
+      </div>
+      <p><a id="code" href="#">All the code is on GitHub.</a> It's made for the Paperwhite with a 1272 × 1696 screen. Others should scale, but nobody has tried yet. If you do, say how it went.</p>
     </div>
-    <p id="unreleased" class="big-line">Not yet. It's living on one Kindle first, to find out what breaks. The download will show up here when it's ready.</p>
+    <p id="unreleased" class="big-line">Not yet. It's living on one Kindle first, to find out what breaks. When it's ready, the download shows up right here.</p>
     <p class="quiet">Jailbreaking is your own call and your own risk. And once you've done it, never update the Kindle's own software.</p>
   </section>
 

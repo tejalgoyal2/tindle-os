@@ -9,6 +9,7 @@ local Job = require("tindle/job")
 local Lean = require("tindle/lean")
 local Library = require("tindle/library")
 local Looks = require("tindle/looks")
+local Map = require("tindle/map")
 local Page = require("tindle/page")
 local Power = require("tindle/power")
 local Prefs = require("tindle/prefs")
@@ -239,6 +240,14 @@ function pages.system()
     if heat then add{ icon = "i-warm", text = _("Temperature"), value = heat .. " °C" } end
     if up then add{ icon = "i-clock", text = _("Running for"), value = long(up / 86400) } end
     add{ icon = "i-book", text = Device.model or _("Kindle"), value = Device.screen:getWidth() .. " × " .. Device.screen:getHeight() }
+    local updates = Map.updates()
+    if updates ~= nil then add{ icon = "i-globe", text = _("Amazon's updates"), value = updates and _("On") or _("Off"), note = updates and _("One could remove all this. In KUAL: Rename OTA Binaries, Rename.") or _("Its updater can't start.") } end
+    if Device:isKindle() then
+        add{ icon = "i-folder", text = _("Map of this Kindle"), note = _("Every folder and what it's for, as a text file you can read over USB."), go = function(page)
+            page.app:tell(_("Looking around. This takes a moment."))
+            Map.make(function(ok) page.app:tell(ok and _("Saved. Over USB it's called tindle-map.txt.") or _("That didn't work.")) end)
+        end }
+    end
     add{ icon = "i-undo", text = _("Reset battery estimates"), note = _("Forgets how the battery did so far and learns it again. Changes nothing else."), go = function(page)
         page.app:sure(_("Reset the battery estimates? “Lasts about” is back in a day or so."), _("Reset"), function() Power.forget(); page:refresh() end)
     end }

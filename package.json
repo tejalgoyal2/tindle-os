@@ -1,0 +1,21 @@
+{
+  "name": "tindle-os",
+  "private": true,
+  "type": "module",
+  "description": "A hand-drawn home for a jailbroken Kindle, and the website that belongs to it.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "node website/pack.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "PASSWORD": {
+        "description": "Think of a new password for your website, 12 characters or more. You sign in with it."
+      }
+    }
+  }
+}

@@ -129,14 +129,16 @@ k.open(mangas[0]); step(4000); bar(); press("chapter", 1); step(1500); fine("the
   next.put("getPageCount", () => 20); next.put("getNativePageDimensions", () => toLua({ w: W, h: H })); next.put("close", () => {});
   loaded.put("document/documentregistry", new Host({ openDocument: () => next }));
   const ui = toLua({ view: { state: { gamma: 2, saturation: 1 } }, zooming: { zoom_mode: "page", dimen: { w: W, h: H } }, document: { file: mangas[0], render_mode: 0 } });
-  call(Room, "ahead", ui, mangas[1], 1, () => {}); step(3000); fine("getting the next chapter ready"); assert.match(said, /^1 20 next1\|1\|2\|t1$/, "it says which page: " + said);
+  call(Room, "ahead", ui, mangas[1], 1); step(3000); fine("getting the next chapter ready"); assert.match(said, /^1 20 next1\|1\|2\|t1$/, "it says which page: " + said);
+  for (const [at, want] of [[7, 7], [99, 20]]) { call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1, at); step(3000); assert.match(said, new RegExp(`^${want} 20 next${want}\\|`), "a chapter you began opens where you were: " + said); }
+  call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1); step(3000);
   k.screen.d.fill(9); let shows = 0; need("device").screen.refreshPartial = () => { shows++; };
-  assert.equal(one(call(Room, "show", ui, mangas[0])), false, "not for another chapter"); call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1, () => {}); step(3000);
+  assert.equal(one(call(Room, "show", ui, mangas[0])), false, "not for another chapter"); call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1); step(3000);
   assert.equal(one(call(Room, "show", ui, mangas[1])), true, "its first page is up"); assert.equal(shows, 1); assert.ok(k.screen.d[50 * W + 30] < 100 && k.screen.d[50 * W + 50] === 255, "that very page");
   assert.equal(one(call(Room, "show", ui, mangas[1])), false, "once");
   // With the line, the page is made to go below it, and one that was made without isn't used any more.
-  call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1, () => {}); step(3000); call(Prefs, "set", "reading", "manga", "top"); assert.equal(one(call(Room, "show", ui, mangas[1])), false, "made for the other one");
-  call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1, () => {}); step(3000); assert.match(said, /^1 20 next1\|0\.975/, "it fits below the line"); k.screen.d.fill(9); assert.equal(one(call(Room, "show", ui, mangas[1])), true); assert.ok(k.screen.d.subarray(0, W * 14).some((v) => v < 220 && v !== 9), "with the line above it"); fine("below the line");
+  call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1); step(3000); call(Prefs, "set", "reading", "manga", "top"); assert.equal(one(call(Room, "show", ui, mangas[1])), false, "made for the other one");
+  call(Room, "forget"); call(Room, "ahead", ui, mangas[1], 1); step(3000); assert.match(said, /^1 20 next1\|0\.975/, "it fits below the line"); k.screen.d.fill(9); assert.equal(one(call(Room, "show", ui, mangas[1])), true); assert.ok(k.screen.d.subarray(0, W * 14).some((v) => v < 220 && v !== 9), "with the line above it"); fine("below the line");
   call(Room, "forget"); jobs.runInSubProcess = run; loaded.put("document/document", was); loaded.put("document/doccache", undefined); fine("drawing pages");
 }
 // The cover of the volume you're in, found by itself: painted pages are soft, pages of ink and dots aren't.

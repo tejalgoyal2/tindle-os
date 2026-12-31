@@ -2,6 +2,16 @@
 
 The website is optional. It lets you send books, manga and articles to your Kindle, add to-dos from a computer or phone, and send new versions of Tindle OS over Wi-Fi. You run your own copy, with your own password and your own data.
 
+## The short way
+
+1. Press **Deploy to Cloudflare** in the [README](README.md). You need a free Cloudflare account and a free GitHub account.
+2. When it asks for `PASSWORD`, think of a new one with 12 characters or more.
+3. When it's done, it shows the address of your site. Go on with [Connect the Kindle](#connect-the-kindle).
+
+For a new version later: in your copy on GitHub, open **Actions**, **Get the newest version**, **Run workflow**. Cloudflare publishes it by itself, and the Kindle gets it with its next Sync.
+
+The rest of this page is for doing it from your own computer.
+
 ## What you need
 
 - A free Cloudflare account.
@@ -99,6 +109,9 @@ To change the password of your online site, run `npx wrangler secret put PASSWOR
 - `website/src` is one Cloudflare Worker and one Durable Object. No R2, no D1, no outside libraries. It is a mailbox: a file is deleted once the Kindle has it, a wallpaper leaves a small preview, and nothing waits longer than 30 days.
 - `website/public/rules.js` and `names.js` follow the same rules as `app/store.lua` and `app/library.lua`. Change both sides together.
 - The hills come from the Kindle's own Lua everywhere. `kindle.mjs` translates it, `public/kindle/` runs it (`koreader.js` stands in for KOReader), and `public/valley.js` puts the colour in. `website/test/hills.json` holds both sides to the same lines.
+- Doodles come from Matita's icons: `node dev/doodles.mjs FOLDER`, with a copy of that project, draws them again. `dev/doodles.json` says which.
+- The homepage answers at `/?home`. With `"FRONT": "home"` under `vars` it's also what visitors see at `/`.
+- `website/public/setup.txt` is what an AI reads to help somebody set this up. Change it when a step changes.
 - A look is a folder in `looks/` with a `look.lua` and its drawings, and a line in `looks/looks.json`. `week` shows how a look can lay out the page its own way; the top of `app/looks.lua` lists everything a look can do.
 - `website/version.json` holds the update number and which code last passed the checks.
 - Drawings are in `app/art`, words and sounds in `app/data`. `pack.mjs` copies both to the website. `dev/noise.mjs` makes the grain.

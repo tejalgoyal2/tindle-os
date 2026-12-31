@@ -5,6 +5,9 @@
   { "id": "playbook", "title": "Playbook", "says": "A coach's board. Read two days in a row and that's a pass. Today you have the ball." },
   { "id": "crossword", "title": "Crossword", "says": "A letter for every day that goes by. When the month is over, it says something." },
   { "id": "rooftops", "title": "Rooftops", "says": "A street of houses, built one a day. The cat knows which one is today." },
+  { "id": "stamps", "title": "Stamps", "says": "An album page for every month. A stamp a day, and tomorrow there's a postmark on it." },
+  { "id": "snacks", "title": "Snacks", "says": "A vending machine with a month in it. Today's snack is in the tray." },
+  { "id": "tune", "title": "Sheet music", "says": "A note for every day. The longer you read, the higher it goes." },
   { "id": "manga", "title": "Manga", "says": "Every week is a slanted panel, and today is where the action is." },
   { "id": "plum", "title": "Plum", "says": "An ink painting. One blossom opens for every day that goes by." }
 ]

@@ -752,6 +752,22 @@ do
     for name in pairs(menus) do package.loaded[name] = nil end
 end
 
+-- The map of the Kindle: what's where, how big, and whether Amazon's updater can start
+do
+    local Map, root = require("tindle/map"), dir .. "/whole"
+    local function file(path, n) util.makePath(root .. path:match("^(.*)/")); util.writeToFile(("x"):rep(n), root .. path) end
+    is(Map.updates(root .. "/usr/bin/"), nil, "no updater, no word about it")
+    file("/usr/bin/otaupd", 10); file("/usr/bin/ls", 1000); is(Map.updates(root .. "/usr/bin/"), true, "it's there")
+    os.rename(root .. "/usr/bin/otaupd", root .. "/usr/bin/otaupd.bck"); is(Map.updates(root .. "/usr/bin/"), false, "it was renamed")
+    file("/usr/bin/otav3", 10); is(Map.updates(root .. "/usr/bin/"), true, "one of the two is enough"); os.remove(root .. "/usr/bin/otav3")
+    file("/etc/prettyversion.txt", 5); file("/proc/1/secret", 5000000); file("/var/local/kmc/a", 2600000); file("/mnt/us/documents/My Diary/one.txt", 100); file("/mnt/us/update_1.bin", 10)
+    os.execute("ln -s / '" .. root .. "/loop'")
+    local text = Map.text(root)
+    is(text:match("updates:%s+off") ~= nil, true, "off, it says"); is(text:match("/usr/bin/?\n") ~= nil, true, "a folder two down"); is(text:match("3 MB%s+1%s+/var/local/kmc%s+The jailbreak") ~= nil, true, "how big and what for")
+    is(text:match("/proc"), nil, "what isn't files stays out"); is(text:match("Diary"), nil, "nor what your things are called"); is(text:match("loop"), nil, "links aren't followed")
+    is(text:match("Update files here: update_1.bin") ~= nil, true, "an update that waits is named")
+end
+
 os.execute("rm -r " .. dir)
 print(string.format("plugin good: %d checks, slowest sudoku %.2fs", n, slowest))
 os.exit(0)

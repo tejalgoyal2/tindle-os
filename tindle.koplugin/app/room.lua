@@ -65,7 +65,7 @@ end
 local ready, first
 function Room.forget() ready, first = nil, nil end -- it should look different now
 
-function Room.ahead(ui, file, crisp, before)
+function Room.ahead(ui, file, crisp, at)
     if ready == file or not ui.document or lfs.attributes(file, "mode") ~= "file" then return end
     ready, first = file, nil
     local view, now, all = ui.view, ui.document, pages()
@@ -76,8 +76,9 @@ function Room.ahead(ui, file, crisp, before)
     local top = Line.high(ui) -- the page goes below the line
     local W, H, gamma, sat = dimen and dimen.w, dimen and dimen.h - top, state.gamma or 1, state.saturation or 1
     local mode, cleanup = now.render_mode, now.configurable and now.configurable.background_cleanup
+    -- `at` is where that chapter opens. It comes from outside, because two processes at one notes file is one too many:
+    -- KOReader throws a file away that it finds empty, and it is empty for a moment while the other one writes it.
     local pid, pipe = ffiutil.runInSubProcess(function(_pid, out)
-        pcall(before)
         local f = io.open(file, "rb")
         if f then while f:read(262144) do end f:close() end
         local told = ""
@@ -87,8 +88,7 @@ function Room.ahead(ui, file, crisp, before)
             doc.render_mode = mode
             if doc.configurable then doc.configurable.background_cleanup = cleanup end
             Picture.put(doc, crisp)
-            local page = tonumber(require("docsettings"):open(file):readSetting("last_page")) or 1
-            page = math.max(1, math.min(page, doc:getPageCount()))
+            local page = math.max(1, math.min(at or 1, doc:getPageCount()))
             local size = doc:getNativePageDimensions(page)
             all:clear()
             local wide = W / size.w

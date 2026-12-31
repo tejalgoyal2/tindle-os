@@ -13,3 +13,5 @@ website/public/kindle/tindle.js
 website/public/art/
 website/public/data/
 dev/kindle/
+# pictures for posts; some show a manga cover that is not ours to pass on
+docs/share/

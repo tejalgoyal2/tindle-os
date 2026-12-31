@@ -710,7 +710,8 @@ function App:ahead(now)
     local after = self:sides()[1]
     if after then
         local _ink, crisp = Picture.choice(after.series)
-        Room.ahead(ui, after.file, crisp, function() self:prime(after.file) end)
+        self:prime(after.file)
+        Room.ahead(ui, after.file, crisp, tonumber(require("docsettings"):open(after.file):readSetting("last_page")))
     end
 end
 function App:sitting(finished)
