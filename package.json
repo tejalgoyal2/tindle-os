@@ -17,5 +17,8 @@
         "description": "Think of a new password for your website, 12 characters or more. You sign in with it."
       }
     }
+  },
+  "overrides": {
+    "ws": "^8.23.4"
   }
 }

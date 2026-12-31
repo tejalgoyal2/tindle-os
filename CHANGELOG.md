@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.1
+
+- The first public version. The README says which parts are a good start for something of your own.
+
 ## 2.4
 
 Looks

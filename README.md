@@ -51,6 +51,21 @@ Tindle OS works without a website. With one, you have a box that takes to-dos, l
 
 The button copies this project to your GitHub account, asks for a password and puts the site online. [SETUP.md](SETUP.md) has the rest, and the way without the button.
 
+## Make your own from it
+
+This is one person's Kindle, shared as it is. Take the parts you like and build the rest your way. These work well as a start:
+
+| You want | Look at |
+|---|---|
+| A home screen that opens instead of KOReader's file list | `main.lua` and `app/app.lua`, in `tindle.koplugin/` like all `app/` files here |
+| Your own way to draw a month | a folder in `looks/`, `week` is the easiest to read |
+| Puzzles that are made on the Kindle and explain their hints | `app/puzzle.lua`, `app/camp.lua`, `app/twins.lua`, `app/sudoku.lua` |
+| Books and settings over Wi-Fi, with the certificate checked | `app/link.lua`, `app/sync.lua` and `website/src/` |
+| The next manga chapter without waiting | `app/room.lua` |
+| Real KOReader on your computer, to break things there first | `dev/kindle.sh` |
+
+The licence asks one thing of you: if you share your version, share its code too.
+
 ## How it's built
 
 | Folder | What is in it |
