@@ -120,10 +120,11 @@ async function release(env) {
   if (Date.now() - latest.at > 36e5) {
     latest = { at: Date.now() };
     try {
-      const r = await fetch(`https://api.github.com/repos/${env.REPO}/releases/latest`, { headers: { "user-agent": "tindle-os", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(6000), cf: { cacheTtl: 3600, cacheEverything: true } });
-      const got = r.ok ? await r.json() : null, file = got?.assets?.find((a) => a.name.endsWith(".zip"));
+      const r = await fetch(`https://api.github.com/repos/${env.REPO}/releases?per_page=1`, { headers: { "user-agent": "tindle-os", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(6000), cf: { cacheTtl: 600, cacheEverything: true } });
+      const got = r.ok ? (await r.json())[0] : null, file = got?.assets?.find((a) => a.name.endsWith(".zip"));
       if (file) latest.found = { version: got.tag_name.replace(/^v/, ""), file: file.browser_download_url, page: `https://github.com/${env.REPO}` };
     } catch (e) { console.warn("release:", e.message); }
+    if (!latest.found) latest.at -= 33e5; // nothing there yet: ask again in five minutes
   }
   return latest.found ? json(latest.found, 200, { "cache-control": "public, max-age=600" }) : json({});
 }
