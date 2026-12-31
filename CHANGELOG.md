@@ -9,6 +9,7 @@ Looks
 On the Kindle
 - System says whether Amazon's updater can still start.
 - Map of this Kindle, also under System, writes a list of every folder and what it's for into a text file you can read over USB. It only looks.
+- Going to the next chapter could fail when Tindle was preparing that chapter at the same moment. It can't any more.
 
 For everybody else
 - The homepage is drawn in flat colours with the Kindle's own ink, and the walker comes along as you read. There's a page of doodles with somebody to find.
