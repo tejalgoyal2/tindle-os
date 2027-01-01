@@ -26,6 +26,15 @@ export async function unzip(blob) {
   };
 }
 
+// A page that is too big to send often carries a whole program inside, like a Python for its "run" buttons. The
+// Kindle can't run that, so the big lumps that are neither its text nor its own code stay behind, then its fonts.
+export function slim(html, most) {
+  const size = (s) => new Blob([s]).size, before = size(html);
+  const code = /^(text\/(javascript|babel|jsx|plain|html|template|x-template|markdown|csv)|application\/(javascript|ecmascript|json|ld\+json)|module|importmap)?$/i;
+  for (const [what, by] of [[/(<script\b([^>]*)>)([^<]{100000,})(?=<\/script>)/gi, (all, open, attrs) => (code.test((attrs.match(/\btype\s*=\s*["']?([^"'\s>]*)/i)?.[1] ?? "").trim()) ? all : open)], [/url\(\s*["']?data:(font|application)\/[^)]{20000,}\)/gi, () => "url(data:,)"]]) if (size(html) > most) html = html.replace(what, by);
+  return { html, left: before - size(html), fits: size(html) <= most };
+}
+
 const PICTURE = /\.(jpe?g|png|webp|gif|avif)$/i;
 export const inOrder = (a, b) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
 

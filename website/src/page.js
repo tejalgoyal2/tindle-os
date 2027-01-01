@@ -1,10 +1,12 @@
 // An artifact (a page that does something: HTML, a React component or an SVG) is run once in Cloudflare's browser,
 // made fit for paper by press.js, and printed into a PDF the size of the Kindle's screen.
 import { decode } from "./article.js";
+import { bindBook } from "./book.js";
+import { crawl } from "./crawl.js";
 import { press } from "./press.js";
 
 export const MOST = 8 * 1024 * 1024;
-const WAIT = 58000, RUN = 24000;
+const WAIT = 58000, RUN = 24000, READ = 42000;
 // How many CSS pixels wide it's laid out: fewer means larger text.
 export const SIZES = { large: 410, medium: 520, small: 680 };
 // The paper, less its margins. The size goes in as a style: the browser's own paper size would otherwise win.
@@ -75,10 +77,10 @@ export function runnable(text) {
   return code;
 }
 // The page with the stage set before anything of its own runs, and the press waiting at the end.
-export function staged(text, wide) {
+export function staged(text, wide, book = false) {
   const html = runnable(text).replace(/<meta[^>]+http-equiv=["']?content-security-policy[^>]*>/gi, ""), first = `<script>const __name=(f)=>f;(${inside(String(stage))})()</script>`;
   const at = html.match(/<head(\s[^>]*)?>/i) ?? html.match(/<html(\s[^>]*)?>/i) ?? html.match(/^\s*<!doctype[^>]*>/i), n = at ? at.index + at[0].length : 0;
-  return `${html.slice(0, n)}${first}${html.slice(n)}<script>(${inside(String(press))})(${wide},${Math.round((wide * TALL) / WIDE)},${RUN})</script>`;
+  return `${html.slice(0, n)}${first}${html.slice(n)}<script>(${inside(String(crawl))})();(${inside(String(press))})(${wide},${Math.round((wide * TALL) / WIDE)},${book ? READ : RUN},${book})</script>`;
 }
 
 // The press leaves what it did in the PDF's title. It's read there, and the real title is written in its place;
@@ -93,29 +95,43 @@ export function named(pdf, title) {
   return report;
 }
 
+// What came back from the browser as a book: the chapters, or nothing.
+function chaptersIn(text) {
+  if (text[0] === "{") text = JSON.parse(text).result ?? "";
+  const from = text.indexOf('id="tindle-book"'), at = text.indexOf(">", from) + 1;
+  return from < 0 ? null : JSON.parse(text.slice(at, text.indexOf("</script>", at)));
+}
+
 export async function printPage(env, text, title, size) {
   if (!env.BROWSER?.quickAction) return fail(503, "This website has no page printer set up yet.");
-  const wide = SIZES[size] ?? SIZES.medium;
+  const book = size === "book", wide = SIZES[size] ?? SIZES.medium;
   let timer;
   try {
     const work = (async () => {
-      const r = await env.BROWSER.quickAction("pdf", {
-        html: staged(text, wide), viewport: { width: wide, height: Math.round((wide * TALL) / WIDE) }, emulateMediaType: "screen", addStyleTag: [{ content: PAPER }],
-        gotoOptions: { waitUntil: "load", timeout: 20000 }, waitForSelector: { selector: "html[data-tindle]", timeout: RUN + 12000 },
+      const r = await env.BROWSER.quickAction(book ? "content" : "pdf", {
+        html: staged(text, wide, book), viewport: { width: wide, height: Math.round((wide * TALL) / WIDE) }, emulateMediaType: "screen",
+        gotoOptions: { waitUntil: "load", timeout: 20000 }, waitForSelector: { selector: "html[data-tindle]", timeout: (book ? READ : RUN) + 12000 },
         bestAttempt: true, // a page that never gets there is printed as it is
-        actionTimeout: WAIT, pdfOptions: { width: "4.24in", height: "5.65in", preferCSSPageSize: true, printBackground: true, scale: Number((WIDE / wide).toFixed(4)), timeout: 30000 },
+        actionTimeout: WAIT,
+        ...(!book && { addStyleTag: [{ content: PAPER }], pdfOptions: { width: "4.24in", height: "5.65in", preferCSSPageSize: true, printBackground: true, scale: Number((WIDE / wide).toFixed(4)), timeout: 30000 } }),
       });
       return { ok: r.ok, status: r.status, body: new Uint8Array(await r.arrayBuffer()) };
     })();
-    const r = await Promise.race([work, new Promise((_, no) => { timer = setTimeout(() => no(new Error("slow")), WAIT + 5000); })]);
+    const r = await Promise.race([work, new Promise((_, no) => { timer = setTimeout(() => no(new Error("slow")), WAIT + READ); })]);
     const said = () => new TextDecoder().decode(r.body.subarray(0, 2000));
     if (r.status === 429) return fail(429, /for today/i.test(said())
       ? "The page printer has used up today's free time. Try again tomorrow."
       : "The page printer takes one page every ten seconds. Try again in a moment.");
+    if (r.ok && book) {
+      const b = chaptersIn(new TextDecoder().decode(r.body));
+      if (b?.chapters.length && b.chapters.some((c) => c.html)) return { data: bindBook(title, b), report: b.report, kind: "epub" };
+      return fail(422, b?.report.error ? `It doesn't run: ${b.report.error}` : "There's nothing to read on that page.");
+    }
     if (!r.ok || String.fromCharCode(...r.body.subarray(0, 4)) !== "%PDF") return fail(422, "Nothing came out of that page.");
     const report = named(r.body, title);
+    if (report.long) return fail(409, `It has ${report.long} pages of its own, so it's better as a book.`);
     if (report.empty) return fail(422, report.error ? `It doesn't run: ${report.error}` : "It runs, but there's nothing on the page.");
-    return { data: r.body, report };
+    return { data: r.body, report, kind: "pdf" };
   } catch (e) {
     if (/429|rate limit|time limit/i.test(e.message)) return fail(429, "The page printer is busy or has used up today's free time. Try again later.");
     return fail(502, "That page took too long or couldn't be printed.");

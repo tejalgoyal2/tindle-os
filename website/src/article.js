@@ -12,7 +12,7 @@ export const decode = (s) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (all, e) => 
   const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
   return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : "";
 });
-const escape = (s) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const escape = (s) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // The first so many bytes of an answer, without waiting for the rest.
 export async function take(r, most) {
@@ -143,7 +143,7 @@ const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8;
 const crc = (b) => { let c = -1; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
 
 // A zip with nothing compressed: EPUB asks for that on its first file, and the rest is small.
-function zip(files) {
+export function zip(files) {
   const parts = [], index = [];
   let at = 0;
   const put = (b) => { parts.push(b); at += b.length; };

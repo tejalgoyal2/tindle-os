@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.1
+
+Artifacts
+- Long ones work now. A handbook or a course with a page for every lesson becomes a real book: each page is a chapter, its links still lead to the right place, and you can change the text size, look words up and highlight. Code keeps its shape, and what a button hides, like an answer or a solution, is one tap away at the end of the chapter.
+- A page over 8 MB is no longer refused if the size comes from a program or fonts built into it. Those stay behind.
+- "Book" takes the place of "Words only", for anything you'd rather read than look at.
+
 ## 2.5
 
 Artifacts

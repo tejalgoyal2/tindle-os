@@ -1,7 +1,7 @@
 // Getting things onto the Kindle: files, folders, articles and pages of your own. One at a time, with a line at
 // the bottom of the screen saying how far it is, whatever page you're on.
 import { $, api, make, many, state, stir, sync, took } from "./core.js";
-import { findCover, inOrder, sound } from "./files.js";
+import { findCover, inOrder, slim, sound } from "./files.js";
 import { isComic, place } from "./names.js";
 import { picks } from "./parts.js";
 
@@ -12,13 +12,20 @@ const more = (text) => trouble(`${$("#send-problem").textContent} ${text}`.trim(
 
 const result = (text, link) => { for (const p of document.querySelectorAll(".made")) { p.replaceChildren(...(text ? [text, link()] : [])); if (text) p.scrollIntoView({ block: "nearest" }); } };
 // An artifact is run once over there and comes out as pages. What became of it is said, with a way to look.
-async function page(name, html) {
-  if (new Blob([html]).size > 8 * 1048576) throw new Error("That page is over 8 MB.");
-  const { made: r, ...about } = await api("page", "POST", { name, html, size: way === "text" ? "medium" : way });
+async function page(name, html, told = () => {}) {
+  const { html: page, left, fits } = slim(html, 8 * 1048576), ask = (size) => api("page", "POST", { name, html: page, size }, running ? stopped.signal : undefined);
+  if (!fits) throw new Error("That page is over 8 MB.");
+  const { made: r, ...about } = await ask(way).catch(async (e) => {
+    if (e.status !== 409) throw e; // too many pages of its own to look like itself: then it's a book
+    told("It has many pages of its own, so it becomes a book. That takes about twenty seconds.");
+    await new Promise((r) => setTimeout(r, 11000)); // the page printer takes one page every ten seconds
+    return ask("book");
+  });
   took(about); stir(); arrived("artifacts");
-  const say = [`“${r.title}” comes to your Kindle with the next sync: ${many(r.pages, "page")}.`, r.views > 1 && `Tap its buttons there as you would here, they lead to ${r.views} views.`, r.more && "It has more views than that, so a few buttons lead nowhere.",
-    r.dead > 0 && "What you'd type, tick or drag stays as it is.", r.error && `Something in it failed (${r.error}), so have a look first.`].filter(Boolean).join(" ");
-  result(say + " ", () => make("a", { href: `/api/books/${r.id}/look`, target: "_blank", rel: "noopener", textContent: "Look at it" }));
+  const book = r.kind === "epub", say = (book ? [`“${r.title}” comes to your Kindle with the next sync, as a book${r.chapters > 1 ? ` of ${many(r.chapters, "chapter")}` : ""}.`, r.answers > 0 && "Answers and solutions are at the end of their chapter, one tap away.", r.more && "It has more pages than could be read in one go, so the last ones are missing.",
+    left > 1e5 && `${Math.round(left / 1048576) || 1} MB of built-in programs stayed behind, they can't run on a Kindle.`, r.error && `Something in it failed (${r.error}), so have a look first.`] : [`“${r.title}” comes to your Kindle with the next sync: ${many(r.pages, "page")}.`, r.views > 1 && `Tap its buttons there as you would here, they lead to ${r.views} views.`, r.more && "It has more views than that, so a few buttons lead nowhere.",
+    r.dead > 0 && "What you'd type, tick or drag stays as it is.", r.error && `Something in it failed (${r.error}), so have a look first.`]).filter(Boolean).join(" ");
+  result(say + " ", () => make("a", { href: `/api/books/${r.id}/look`, ...(!book && { target: "_blank", rel: "noopener" }), textContent: book ? "Download it to look" : "Look at it" }));
 }
 const ARTIFACT = /\.(html?|jsx|tsx|svg)$/i;
 export async function article(url) { took(await api("article", "POST", { url })); stir(); arrived("articles"); }
@@ -71,7 +78,7 @@ async function run() {
     const { file, at, ready } = queue.shift(), who = at?.series ? `${at.series}${at.label ? " " + at.label : ""}` : file.name, of = total > 1 ? `${sent + 1} of ${total}: ` : "";
     progress(`${at ? "Sending" : "Making pages of"} ${of}${who}`, sent / total);
     try {
-      if (!at) await page(file.name.replace(ARTIFACT, ""), await file.text());
+      if (!at) await page(file.name.replace(ARTIFACT, "").replace(/_(?= )/g, " -"), await file.text(), (text) => progress(text, sent / total));
       else {
         if (!(await sound(file))) throw new Error(`this isn't a real ${file.name.split(".").pop().toUpperCase()} file.`);
         if (fit && !ready && at.shelf === "manga" && /\.cbz$/i.test(file.name)) {
@@ -111,7 +118,7 @@ export function send(files) {
   trouble(!good.length ? "Nothing in there the Kindle can open. EPUB, PDF, MOBI, CBZ, HTML and most others work." : not.length ? `The Kindle can't open ${not.length === 1 ? not[0] : `${not.length} of the files`}. The rest is on its way.` : "");
   if (!good.length) return;
   // No place means an artifact, to be made into pages first.
-  for (const { file, folder } of good) queue.push({ file, at: ARTIFACT.test(file.name) && !(way === "text" && /\.html?$/i.test(file.name)) ? null : place(file.name, isComic(file.name) ? folder : "") });
+  for (const { file, folder } of good) queue.push({ file, at: ARTIFACT.test(file.name) ? null : place(file.name, isComic(file.name) ? folder : "") });
   total += good.length; run();
 }
 export const choose = (folder) => $(folder ? "#folder" : "#files").click();
@@ -125,8 +132,8 @@ async function walk(entry, folder = "") {
 }
 
 function drawWay() {
-  $("#page-way").replaceChildren(picks("Text", [["Large", "large"], ["Medium", "medium"], ["Small", "small"], ["Words only", "text"]], way, (v) => { way = v; drawWay(); $(`[data-f="way.${v}"]`).focus(); }, "way",
-    way === "text" ? "For HTML: just the words and pictures, as a book you can resize." : "Its code runs once. Tabs and buttons become links you can tap, dark pages turn light, and what scrolled lies open."));
+  $("#page-way").replaceChildren(picks("Text", [["Large", "large"], ["Medium", "medium"], ["Small", "small"], ["Book", "book"]], way, (v) => { way = v; drawWay(); $(`[data-f="way.${v}"]`).focus(); }, "way",
+    way === "book" ? "For reading: every page it has becomes a chapter, with text you can resize, mark and look up. A long one goes this way by itself." : "Its code runs once. Tabs and buttons become links you can tap, dark pages turn light, and what scrolled lies open."));
 }
 function drawFit() {
   $("#fit-way").replaceChildren(picks("Fit manga to the Kindle", [["On", true], ["Off", false]], fit, (v) => { fit = v; try { localStorage.setItem("fit", v ? "yes" : "no"); } catch {} drawFit(); $(`[data-f="fit.${v}"]`).focus(); }, "fit",
@@ -151,9 +158,8 @@ export function startSending(o) {
     e.preventDefault();
     const f = $("#paste"), b = $("button", f), name = f.title.value.trim().replace(/[\\/]+/g, " ") || "Artifact", html = f.html.value;
     trouble(""); result();
-    if (way === "text") { send([{ file: new File([html], name + ".html", { type: "text/html" }), folder: "" }]); f.reset(); return; }
     b.disabled = true; b.textContent = "Making pages";
-    try { await page(name, html); f.reset(); } catch (x) { trouble(x.message); }
+    try { await page(name, html, (text) => result(text + " ", () => "")); f.reset(); } catch (x) { trouble(x.message); }
     b.disabled = false; b.textContent = "Send";
   };
   // A button for the bookmarks bar. The address travels after a #, so it's never part of a request, and nothing

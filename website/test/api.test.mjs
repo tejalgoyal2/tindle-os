@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { plist } from "../../extras/claude-usage.mjs";
+import { slim } from "../public/files.js";
 import { named, printPage, runnable, staged } from "../src/page.js";
 
 const real = !!process.env.REAL_BROWSER;
@@ -408,6 +409,30 @@ if (real) {
   }
 }
 assert.equal((await printPage({}, "<p>x")).status, 503, "no browser binding");
+// A long artifact comes back as chapters, and they're bound into a book.
+const entries = (zip) => { const out = new Map(); let at = 0; while (zip.readUInt32LE(at) === 0x04034b50) { const size = zip.readUInt32LE(at + 18), n = zip.readUInt16LE(at + 26), x = zip.readUInt16LE(at + 28); out.set(zip.toString("utf8", at + 30, at + 30 + n), zip.subarray(at + 30 + n + x, at + 30 + n + x + size)); at += 30 + n + x + size; } return out; };
+const answers = (body) => ({ BROWSER: { quickAction: async (what, o) => { assert.equal(what, "content"); assert.match(o.html, /tindleBook/); return new Response(body); } } });
+const lessons = { chapters: [{ title: "Start & go", part: "", html: '<p>Hi <a href="c2.xhtml">on</a></p>' }, { title: "One", part: "Basics", html: "<h1>One</h1><pre>if a &lt; b:\n    pass</pre>" }, { title: "Two", part: "Basics", html: '<p class="pic"><img src="p1" alt=""/></p><p class="pic"><img src="p9" alt=""/></p>' }], pictures: [{ name: "p1", type: "image/png", data: btoa("png") }, { name: "../p2", type: "image/png", data: btoa("x") }, { name: "p3", type: "text/html", data: btoa("x") }], report: { views: 1, chapters: 3, answers: 0 } };
+const inPage = (b) => `<html data-tindle="done"><head></head><body><script type="application/json" id="tindle-book">${JSON.stringify(b).replace(/</g, "\\u003c")}</script></body></html>`;
+const course = await printPage(answers(inPage(lessons)), "<p>x", "A & B", "book"), inBook = entries(Buffer.from(course.data)), textOf = (n) => inBook.get(n).toString();
+assert.equal(course.kind, "epub"); assert.equal(course.report.chapters, 3);
+assert.deepEqual([...inBook.keys()], ["mimetype", "META-INF/container.xml", "book.opf", "nav.xhtml", "book.css", "c1.xhtml", "c2.xhtml", "c3.xhtml", "p1.png"], "only what belongs in a book, under its own names");
+assert.match(textOf("c1.xhtml"), /<h1>Start &amp; go<\/h1>\n<p>Hi <a href="c2.xhtml">on<\/a>/); assert.equal(textOf("c2.xhtml").match(/<h1>/g).length, 1, "a title it has isn't said twice");
+assert.match(textOf("c3.xhtml"), /src="p1.png"/); assert.ok(!textOf("c3.xhtml").includes("p9"), "a picture that didn't come leaves no hole");
+assert.match(textOf("nav.xhtml"), /Start &amp; go<\/a><\/li><li><a href="c2.xhtml">Basics<\/a><ol><li><a href="c2.xhtml">One<\/a><\/li><li><a href="c3.xhtml">Two<\/a><\/li><\/ol><\/li><\/ol>/, "the contents, in parts");
+const alone = await printPage(answers(JSON.stringify({ success: true, result: inPage({ chapters: [{ title: "R", part: "", html: "<h2>A</h2><p>a</p><h2><i>B</i></h2>" }], pictures: [], report: {} }) })), "<p>x", "R", "book");
+assert.match(entries(Buffer.from(alone.data)).get("nav.xhtml").toString(), /#h-1">A<.*#h-2">B</, "one long page has its headings as contents");
+assert.equal((await printPage(answers("<html><body>nothing</body></html>"), "<p>x", "x", "book")).status, 422);
+assert.match((await printPage(answers(inPage({ chapters: [], pictures: [], report: { error: "no such thing" } })), "<p>x", "x", "book")).error, /no such thing/);
+// Too long to look like itself: the website is told, and asks for a book.
+const tooLong = await printPage({ BROWSER: { quickAction: async () => new Response(`%PDF-1.4\n/Title (tindle:${btoa(JSON.stringify({ views: 1, long: 80 }))}~~~~)`) } }, "<p>x", "x", "medium");
+assert.deepEqual([tooLong.status, /80 pages.*book/.test(tooLong.error)], [409, true]);
+// What makes a page too big and can't run on a Kindle stays behind, but only when it's too big.
+const lump = "QUJD".repeat(50000), heavy = `<script type="application/x-rt" id="a">${lump}</script><script type="application/json" id="b">${lump}</script><script>${lump}</script><style>@font-face{src:url(data:font/woff2;base64,${lump})}</style><p>Text</p>`;
+assert.equal(slim(heavy, 1e7).html, heavy);
+const lighter = slim(heavy, 650000); assert.ok(lighter.fits && lighter.html.includes('id="a"></script>') && lighter.html.includes("font/woff2") && lighter.html.split(lump).length === 4, "the program goes first");
+assert.ok(slim(heavy, 450000).html.includes("url(data:,)") && slim(heavy, 450000).html.split(lump).length === 3, "then the fonts"); assert.equal(slim(heavy, 1000).fits, false, "its own text and code never");
+
 // What's pasted may be a page, a drawing or a React component, and the page's own rules don't keep the press out.
 assert.match(runnable('<?xml version="1.0"?>\n<svg viewBox="0 0 1 1"></svg>'), /^<!doctype html>.*<svg viewBox/s);
 assert.match(runnable('```jsx\nimport { Card } from "@/components/ui/card";\nexport default function A() { return <Card/>; }\n```'), /esm\.sh.*|babel/);

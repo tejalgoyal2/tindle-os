@@ -554,10 +554,10 @@ export class Box extends DurableObject {
     if (typeof html !== "string" || !html.trim()) return no(400, "That page is empty.");
     if (new TextEncoder().encode(html).length > MOST) return big();
     const title = (typeof name === "string" && fileName(name.replace(/\.(html?|jsx|tsx|svg|pdf)$/i, ""))) || fileName(titleOf(html)) || "Artifact";
-    const made = await printPage(this.env, html, title, size);
+    const made = await printPage(this.env, html, title, size); // a PDF that looks like it, or a book to read
     if (!made.data) return no(made.status, made.error);
     if (this.waiting() + made.data.length > ROOM) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
-    return this.shelve(title + ".pdf", made.data, "artifacts", { title, ...made.report });
+    return this.shelve(`${title}.${made.kind}`, made.data, "artifacts", { title, kind: made.kind, ...made.report });
   }
 
   // Something made here joins a shelf. `made` is what there is to say about it.
@@ -683,8 +683,8 @@ export class Box extends DurableObject {
 
   // An artifact that's waiting, to look at first: the very pages the Kindle gets.
   showPages(id) {
-    const r = this.one("SELECT id FROM book WHERE id = ? AND shelf = 'artifacts'", id) ? this.sendBook(id) : no(404, "It's on your Kindle by now.");
-    if (r.ok) for (const [k, v] of [["content-type", "application/pdf"], ["content-disposition", "inline"], ["x-content-type-options", "nosniff"], ["x-frame-options", "DENY"]]) r.headers.set(k, v);
+    const b = this.one("SELECT name FROM book WHERE id = ? AND shelf = 'artifacts'", id), r = b ? this.sendBook(id) : no(404, "It's on your Kindle by now."), epub = /\.epub$/i.test(b?.name);
+    if (r.ok) for (const [k, v] of [["content-type", epub ? "application/epub+zip" : "application/pdf"], ["content-disposition", epub ? `attachment; filename*=UTF-8''${encodeURIComponent(b.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16))}` : "inline"], ["x-content-type-options", "nosniff"], ["x-frame-options", "DENY"]]) r.headers.set(k, v);
     return r;
   }
 

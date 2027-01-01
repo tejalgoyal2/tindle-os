@@ -2,7 +2,7 @@
 // things, but it can follow a link to another page. So every button is pressed here, every view it leads to becomes
 // pages of its own, and the button becomes a link to them. Then colours become ink, and what scrolls is unrolled.
 // It's sent over as text, so it can't lean on anything outside itself.
-export async function press(W, H, TIME) {
+export async function press(W, H, TIME, book) {
   const { now: clock, later } = window.tindleClock, MOST = 24, CLICKS = 220, began = clock(), left = () => TIME - (clock() - began), { max, min, abs, round } = Math;
   const wait = (ms) => new Promise((r) => later(r, ms)), root = document.documentElement, report = { views: 1, opened: 0, dead: 0 };
   const style = (n, props) => { for (const [k, v] of Object.entries(props)) n.style.setProperty(k, v, "important"); };
@@ -45,7 +45,7 @@ export async function press(W, H, TIME) {
     box = dialog();
     const text = (box ?? document.body).innerText, list = buttons(), marks = list.map((n) => [n.getAttribute("class"), n.getAttribute("style"), n.ariaSelected, n.ariaPressed, n.ariaCurrent, n.checked].join());
     const drawn = [...(box ?? document.body).querySelectorAll("svg, img, canvas")].map((n) => (n.tagName === "CANVAS" ? n.width : n.tagName === "IMG" ? n.src : n.outerHTML)).join("").replace(/id="[^"]*"/g, "");
-    return { list, marks, names: list.map(label), box, text: lines(text), full: text + drawn, sign: (box ? "over " : "") + lines(text).map(plain).join("\n") + "\n" + marks.join("|") };
+    return { list, marks, names: list.map(label), said: list.map((n) => (n.innerText || n.getAttribute("aria-label") || "").trim().split("\n")[0]), box, text: lines(text), full: text + drawn, sign: (box ? "over " : "") + lines(text).map(plain).join("\n") + "\n" + marks.join("|") };
   }
   function add(at) {
     const v = { n: views.length, to: at.list.map((n) => (opened.has(n) ? null : undefined)), ...at, page: copy(at), hops: [] };
@@ -195,10 +195,15 @@ export async function press(W, H, TIME) {
 
   // ---------------------------------------------------------------------------------------------
   const done = () => { document.title = "tindle:" + btoa(unescape(encodeURIComponent(JSON.stringify(report)))) + "~".repeat(480); root.dataset.tindle = "done"; };
+  const bound = (b) => { const s = Object.assign(document.createElement("script"), { type: "application/json", id: "tindle-book" }); s.textContent = JSON.stringify(b).replace(/</g, "\\u003c"); document.head.replaceChildren(); document.body.replaceChildren(s); root.dataset.tindle = "done"; };
   try {
     if (document.readyState !== "complete") await Promise.race([new Promise((r) => addEventListener("load", r, { once: true })), wait(9000)]);
     await Promise.race([Promise.allSettled([window.tindleReady, document.fonts.ready]), wait(min(12000, left() / 2))]);
     await settle(300, 2500);
+    // A course with a page for every lesson is a book. Otherwise a few pages can look the way they do.
+    const far = await window.tindleBook.leads(book ? 2 : MOST), chapters = book && far ? await window.tindleBook.walk(began + TIME, report) : null;
+    if (chapters) return bound(chapters);
+    if (!book && far) { report.long = far; return done(); }
     // Some pages wait with drawing until you get there.
     for (let y = 0, n = 0; y < root.scrollHeight && n < 40; y += innerHeight * 0.7, n++) { scrollTo(0, y); await wait(25); }
     scrollTo(0, 0); await settle(150, 1200);
@@ -286,6 +291,7 @@ h1,h2,h3,h4{break-after:avoid}tr,img,svg,figure,blockquote,li,p{break-inside:avo
     document.head.append(sheet);
     await Promise.race([wait(200), document.fonts.ready]);
     for (const t of tops) unroll(t);
+    if (book) { const from = (v) => { for (const u of views) { const i = u.to.findIndex((t) => whole(t) === v && u !== v); if (i >= 0) return u.said[i]; } return ""; }; return bound(await window.tindleBook.views(tops, pages.map((v, i) => (i ? from(v) : "")), report)); }
     spread();
     const rules = [];
     for (const t of tops) for (const c of t.children) paint(c, 1, rules);
@@ -310,6 +316,7 @@ h1,h2,h3,h4{break-after:avoid}tr,img,svg,figure,blockquote,li,p{break-inside:avo
     report.dead = [...document.body.querySelectorAll('input:not([type=hidden]), textarea, select, video, [contenteditable="true"], [draggable="true"]')].filter(shown).length;
     report.empty = !document.body.innerText.trim() && !document.body.querySelector("svg, img, canvas");
   } catch (e) { report.trouble = String(e?.message ?? e).slice(0, 200); }
+  if (book) return bound({ chapters: [], pictures: [], report: { ...report, error: window.tindleTrouble } });
   if (window.tindleTrouble) report.error = String(window.tindleTrouble).slice(0, 200);
   done();
 }

@@ -757,7 +757,7 @@ function App:prime(file)
     local item = Library.find(file)
     if not item then return end
     local doc = require("docsettings"):open(file)
-    if item.shelf == "artifacts" and doc:readSetting("kopt_page_scroll") == nil then -- made the size of the screen, so it's shown whole
+    if item.shelf == "artifacts" and file:match("%.pdf$") and doc:readSetting("kopt_page_scroll") == nil then -- made the size of the screen, so it's shown whole
         doc:saveSetting("kopt_page_scroll", 0)
         doc:saveSetting("zoom_mode", "page")
         doc:flush()

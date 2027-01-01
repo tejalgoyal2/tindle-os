@@ -12,7 +12,7 @@ Open [the homepage](https://tindle.tgoyal.me) and use the whole system in your b
 
 - **Today:** the month in a look you choose, with your to-dos and habits. One tap away, the whole month with everything in it. Home can open either, or the library.
 - **Library:** your books drawn as a bookcase, with tags. Manga stand as boxes, covers or numbered spines, and open as a list, covers or numbers.
-- **Artifacts:** a web page you made, with or without Claude, becomes pages for the Kindle. Your website runs it once, presses every button, and links the pages the way the buttons did, so tabs, steps and quizzes still work when you tap them.
+- **Artifacts:** a web page you made, with or without Claude, becomes pages for the Kindle. Your website runs it once, presses every button, and links the pages the way the buttons did, so tabs, steps and quizzes still work when you tap them. A long one, like a course with a page for every lesson, becomes a book with chapters.
 - **In a book:** the time in the corner, a line with the title, page and battery if you like, and a reading bar with single pages, chapters and the light. Text, bookmarks and the rest are under More. Only one chapter stays in memory.
 - **Manga:** hold a page to look closer, with a small map of the page in the corner you choose. The next chapter is there without a loading note. Pages made for the screen are shown dot for dot, and thin letters can be made crisp or bold.
 - **Habits:** two weeks of boxes to tick, or a year of small squares. Some habits, like reading, tick themselves.
