@@ -1,6 +1,6 @@
 --[[
 What's on the Kindle, in shelves:
-  Tindle/Books/…      Tindle/Articles/…      Tindle/Manga/<series>/<chapters>
+  Tindle/Books/…   Tindle/Articles/…   Tindle/Artifacts/…   Tindle/Manga/<series>/<chapters>
 and next to it everything already in your books folder, where a folder of books is one group.
 Folders are the truth, so files copied over USB are sorted the same way.
 ]]
@@ -13,7 +13,7 @@ local util = require("util")
 local Art = require("tindle/art")
 local Store = require("tindle/store")
 
-local Library = { SHELVES = { books = "Books", manga = "Manga", articles = "Articles" } }
+local Library = { SHELVES = { books = "Books", manga = "Manga", articles = "Articles", artifacts = "Artifacts" } }
 local KINDS = { epub = 1, pdf = 1, cbz = 2, cbr = 2, cbt = 2, mobi = 1, azw = 1, azw3 = 1, fb2 = 1, txt = 1, djvu = 1, docx = 1, rtf = 1, html = 1, htm = 1 }
 
 function Library.home() return ((G_reader_settings:readSetting("home_dir") or Device.home_dir or "."):gsub("/+$", "")) end
@@ -74,9 +74,10 @@ local function look(relative, file)
     if not kind then return end
     local mine = relative:sub(1, 3) ~= "../"
     local top, rest = relative:match("^(%w+)/(.+)$")
-    local shelf = mine and (top == "Manga" and "manga" or top == "Articles" and "articles") or "books"
+    local low = (top or ""):lower()
+    local shelf = mine and Library.SHELVES[low] == top and low or "books"
     if kind == 2 then shelf = "manga" end
-    local inside = mine and Library.SHELVES[(top or ""):lower()] and rest or mine and relative or relative:sub(4)
+    local inside = mine and Library.SHELVES[low] and rest or mine and relative or relative:sub(4)
     local item = { file = file, name = name, shelf = shelf, id = Library.id(relative), series = inside:match("([^/]+)/[^/]+$") }
     if shelf == "manga" then
         local n = Library.readName(name, item.series)
@@ -110,7 +111,7 @@ function Library.scan()
     local all = {}
     walk(Library.root(), "", 0, all)
     walk(Library.home(), "../", 0, all)
-    local out, groups = { books = {}, articles = {}, manga = {}, all = all, by = {} }, {}
+    local out, groups = { books = {}, articles = {}, artifacts = {}, manga = {}, all = all, by = {} }, {}
     local natural = require("sort").natsort_cmp()
     for _, item in ipairs(all) do
         if not item.rec or item.rec.gone then Library.note(item) end
@@ -142,10 +143,10 @@ function Library.scan()
         end
     end
     -- A folder with a single book in it is just that book.
-    for _, shelf in ipairs{ "books", "articles" } do
+    for _, shelf in ipairs{ "books", "articles", "artifacts" } do
         for i, g in ipairs(out[shelf]) do if g.items and #g.items == 1 then out[shelf][i] = g.items[1] end end
     end
-    for _, shelf in ipairs{ "books", "articles", "manga" } do
+    for _, shelf in ipairs{ "books", "articles", "artifacts", "manga" } do
         table.sort(out[shelf], function(a, b)
             if a.at ~= b.at then return a.at > b.at end
             return natural(a.name, b.name)

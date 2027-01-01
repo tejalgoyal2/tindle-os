@@ -43,7 +43,7 @@
         <label for="give-text">Something for your Kindle?</label>
         <div class="paper"><input id="give-text" name="text" placeholder="dentist mon 10:30, or a link" autocomplete="off" maxlength="2000" enterkeyhint="send"><button>Add</button></div>
         <div class="under"><p id="give-says" aria-live="polite"></p><button type="button" id="give-files" class="plain i-plus">Files</button><button type="button" id="give-folder" class="plain i-folder">A folder</button></div>
-        <p class="problem" role="alert"></p>
+        <p class="problem" role="alert"></p><p class="made" role="status"></p>
       </form>
       <div id="path" aria-hidden="true"></div>
       <section id="way"><h2></h2><div></div></section>
@@ -156,16 +156,19 @@
         <input type="file" id="files" multiple hidden><input type="file" id="folder" webkitdirectory hidden>
         <form id="article"><input name="url" type="url" placeholder="Link to an article" aria-label="Article link" required><button class="line-button">Send</button></form>
         <div id="fit-way"></div>
-        <details id="page"><summary>Other ways</summary>
-          <p class="quiet">Drag this button to your bookmarks bar. Press it on any article to send it here.</p>
-          <p><a id="mark" draggable="true">Send to Kindle</a></p>
-          <h3>A web page of your own (HTML)</h3>
+        <details id="page"><summary>An artifact, or a page of your own</summary>
+          <p class="quiet">HTML, a React component or an SVG. On claude.ai, open the artifact and copy its code.</p>
           <div id="page-way"></div>
           <form id="paste"><input name="title" maxlength="100" placeholder="Name" aria-label="Name" autocomplete="off" required>
-            <textarea name="html" rows="6" placeholder="Paste HTML, or drop the file on this page" aria-label="HTML" spellcheck="false" required></textarea><button class="line-button">Send</button></form>
+            <textarea name="html" rows="6" placeholder="Paste the code, or drop the file on this page" aria-label="Code" spellcheck="false" required></textarea><button class="line-button">Send</button></form>
+        </details>
+        <details><summary>From any page you're reading</summary>
+          <p class="quiet">Drag this button to your bookmarks bar. Press it on any article to send it here.</p>
+          <p><a id="mark" draggable="true">Send to Kindle</a></p>
         </details>
       </section>
       <p id="send-problem" class="problem" role="alert"></p>
+      <p class="made" role="status"></p>
       <div id="tag-bar"><div id="tag-picks" class="chips" role="group" aria-label="Show a tag"></div>
         <div id="tag-tools" class="row" hidden><button type="button" id="tag-rename" class="plain">Rename</button><button type="button" id="tag-delete" class="plain">Delete tag</button></div>
         <form id="tag-form" hidden><input name="tag" maxlength="24" placeholder="Tag name" aria-label="Tag name" autocomplete="off" required><button>Save</button><button type="button" class="plain">Cancel</button></form>

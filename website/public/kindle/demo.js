@@ -38,6 +38,7 @@ export function demo() {
   for (const [series, n, done, ago] of MANGA) for (let i = 1; i <= n; i++) {
     add(`Manga/${series}/${series} Ch. ${i}.cbz`, 20000, { shelf: "manga", series, number: i, label: String(i), read: i <= done ? 1 : i === done + 1 && done ? 0.4 : 0, on: i <= done + 1 && done ? now() - ago * 86400 - 86400 * 2 * (done - i) : undefined }, i === 1 && { title: series, author: "", art: { "Paper Lanterns": "d-lamp", "Last Train to Hoshimi": "d-star", "The Night Post": "d-plane", "Tea at the Lighthouse": "d-mug" }[series], paper: 235, ink: 25 });
   }
+  add("Artifacts/Bird quiz.pdf", 90000, { shelf: "artifacts", title: "Bird quiz" }); about["Bird quiz"] = { title: "Bird quiz", text: ["A page you made yourself arrives like this. On the real Kindle its buttons can be tapped, and each one opens the page it leads to."] };
   for (const title of ARTICLES) { add(`Articles/${title}.epub`, 60, { shelf: "articles", title }); about[title] = { title, text: ["Articles you send from your website arrive as small books like this one, without the adverts and the pop-ups."] }; }
 
   const things = {

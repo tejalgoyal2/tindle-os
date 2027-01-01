@@ -1,20 +1,26 @@
 // Getting things onto the Kindle: files, folders, articles and pages of your own. One at a time, with a line at
 // the bottom of the screen saying how far it is, whatever page you're on.
-import { $, api, make, state, stir, sync, took } from "./core.js";
+import { $, api, make, many, state, stir, sync, took } from "./core.js";
 import { findCover, inOrder, sound } from "./files.js";
 import { isComic, place } from "./names.js";
 import { picks } from "./parts.js";
 
-let queue = [], sent = 0, total = 0, running = false, stopped = null, way = "looks", fit = localStorage.getItem("fit") !== "no", arrived = () => {};
+let queue = [], sent = 0, total = 0, running = false, stopped = null, way = "medium", fit = localStorage.getItem("fit") !== "no", arrived = () => {};
 const stopping = () => stopped.signal.aborted;
 const trouble = (text) => { for (const p of [$("#send-problem"), $("#give .problem")]) p.textContent = text; };
 const more = (text) => trouble(`${$("#send-problem").textContent} ${text}`.trim());
 
-// A web page sent as it looks: run once over there, and it arrives as a PDF with the articles.
+const result = (text, link) => { for (const p of document.querySelectorAll(".made")) { p.replaceChildren(...(text ? [text, link()] : [])); if (text) p.scrollIntoView({ block: "nearest" }); } };
+// An artifact is run once over there and comes out as pages. What became of it is said, with a way to look.
 async function page(name, html) {
   if (new Blob([html]).size > 8 * 1048576) throw new Error("That page is over 8 MB.");
-  took(await api("page", "POST", { name, html })); stir(); arrived("articles");
+  const { made: r, ...about } = await api("page", "POST", { name, html, size: way === "text" ? "medium" : way });
+  took(about); stir(); arrived("artifacts");
+  const say = [`“${r.title}” comes to your Kindle with the next sync: ${many(r.pages, "page")}.`, r.views > 1 && `Tap its buttons there as you would here, they lead to ${r.views} views.`, r.more && "It has more views than that, so a few buttons lead nowhere.",
+    r.dead > 0 && "What you'd type, tick or drag stays as it is.", r.error && `Something in it failed (${r.error}), so have a look first.`].filter(Boolean).join(" ");
+  result(say + " ", () => make("a", { href: `/api/books/${r.id}/look`, target: "_blank", rel: "noopener", textContent: "Look at it" }));
 }
+const ARTIFACT = /\.(html?|jsx|tsx|svg)$/i;
 export async function article(url) { took(await api("article", "POST", { url })); stir(); arrived("articles"); }
 
 async function thumb(file) {
@@ -62,20 +68,20 @@ async function run() {
   if (running) return;
   running = true; stopped = new AbortController();
   while (queue.length && !stopping()) {
-    const { file, at, ready } = queue.shift(), who = at?.series ? `${at.series}${at.label ? " " + at.label : ""}` : file.name, many = total > 1 ? `${sent + 1} of ${total}: ` : "";
-    progress(`${at ? "Sending" : "Drawing"} ${many}${who}`, sent / total);
+    const { file, at, ready } = queue.shift(), who = at?.series ? `${at.series}${at.label ? " " + at.label : ""}` : file.name, of = total > 1 ? `${sent + 1} of ${total}: ` : "";
+    progress(`${at ? "Sending" : "Making pages of"} ${of}${who}`, sent / total);
     try {
-      if (!at) await page(file.name.replace(/\.html?$/i, ""), await file.text());
+      if (!at) await page(file.name.replace(ARTIFACT, ""), await file.text());
       else {
         if (!(await sound(file))) throw new Error(`this isn't a real ${file.name.split(".").pop().toUpperCase()} file.`);
         if (fit && !ready && at.shelf === "manga" && /\.cbz$/i.test(file.name)) {
-          const parts = await fitted(file, (n, all) => progress(`Fitting ${many}${who}, page ${n} of ${all}`, (sent + (n / all) * 0.5) / total)).catch((e) => { console.warn("fit:", e); return [{ label: null, blob: file }]; });
+          const parts = await fitted(file, (n, all) => progress(`Fitting ${of}${who}, page ${n} of ${all}`, (sent + (n / all) * 0.5) / total)).catch((e) => { console.warn("fit:", e); return [{ label: null, blob: file }]; });
           if (!parts) break;
           queue.unshift(...parts.map((p) => (p.label ? { ready: true, file: new File([p.blob], `${at.series} - Chapter ${p.label}.cbz`), at: { ...at, number: Number(p.label), label: p.label } } : { ready: true, file: new File([p.blob], file.name), at })));
           total += parts.length - 1;
           continue;
         }
-        await upload(file, at, who, (part) => progress(`Sending ${many}${who}`, (sent + part) / total));
+        await upload(file, at, who, (part) => progress(`Sending ${of}${who}`, (sent + part) / total));
       }
     } catch (e) { if (!stopping()) more(`${file.name}: ${e.message}`); }
     if (!stopping()) sent++;
@@ -99,12 +105,13 @@ function fitted(file, tell) {
 
 export function send(files) {
   if (!state.ready) return;
-  const good = files.filter(({ file }) => /\.(epub|pdf|cbz|cbr|mobi|azw3?|fb2|txt|djvu|docx|rtf|html?)$/i.test(file.name)).sort((a, b) => inOrder(a.folder + a.file.name, b.folder + b.file.name));
+  result();
+  const good = files.filter(({ file }) => /\.(epub|pdf|cbz|cbr|mobi|azw3?|fb2|txt|djvu|docx|rtf|html?|jsx|tsx|svg)$/i.test(file.name)).sort((a, b) => inOrder(a.folder + a.file.name, b.folder + b.file.name));
   const not = files.map((f) => f.file.name).filter((n) => !/^\.|^thumbs\.db$/i.test(n) && !good.some((g) => g.file.name === n)); // hidden files are in every folder
-  trouble(!good.length ? "Nothing in there the Kindle can open. EPUB, PDF, MOBI, CBZ and most others work." : not.length ? `The Kindle can't open ${not.length === 1 ? not[0] : `${not.length} of the files`}. The rest is on its way.` : "");
+  trouble(!good.length ? "Nothing in there the Kindle can open. EPUB, PDF, MOBI, CBZ, HTML and most others work." : not.length ? `The Kindle can't open ${not.length === 1 ? not[0] : `${not.length} of the files`}. The rest is on its way.` : "");
   if (!good.length) return;
-  // No place means a web page to be drawn first.
-  for (const { file, folder } of good) queue.push({ file, at: way === "looks" && /\.html?$/i.test(file.name) ? null : place(file.name, isComic(file.name) ? folder : "") });
+  // No place means an artifact, to be made into pages first.
+  for (const { file, folder } of good) queue.push({ file, at: ARTIFACT.test(file.name) && !(way === "text" && /\.html?$/i.test(file.name)) ? null : place(file.name, isComic(file.name) ? folder : "") });
   total += good.length; run();
 }
 export const choose = (folder) => $(folder ? "#folder" : "#files").click();
@@ -118,8 +125,8 @@ async function walk(entry, folder = "") {
 }
 
 function drawWay() {
-  $("#page-way").replaceChildren(picks("How it arrives", [["As it looks", "looks"], ["Just the text", "text"]], way, (v) => { way = v; drawWay(); $(`[data-f="way.${v}"]`).focus(); }, "way",
-    way === "looks" ? "Its code runs once here, and the finished page goes as a PDF." : "The words and pictures go as a book you can resize."));
+  $("#page-way").replaceChildren(picks("Text", [["Large", "large"], ["Medium", "medium"], ["Small", "small"], ["Words only", "text"]], way, (v) => { way = v; drawWay(); $(`[data-f="way.${v}"]`).focus(); }, "way",
+    way === "text" ? "For HTML: just the words and pictures, as a book you can resize." : "Its code runs once. Tabs and buttons become links you can tap, dark pages turn light, and what scrolled lies open."));
 }
 function drawFit() {
   $("#fit-way").replaceChildren(picks("Fit manga to the Kindle", [["On", true], ["Off", false]], fit, (v) => { fit = v; try { localStorage.setItem("fit", v ? "yes" : "no"); } catch {} drawFit(); $(`[data-f="fit.${v}"]`).focus(); }, "fit",
@@ -142,10 +149,10 @@ export function startSending(o) {
   };
   $("#paste").onsubmit = async (e) => {
     e.preventDefault();
-    const f = $("#paste"), b = $("button", f), name = f.title.value.trim().replace(/[\\/]+/g, " ") || "Page", html = f.html.value;
-    trouble("");
+    const f = $("#paste"), b = $("button", f), name = f.title.value.trim().replace(/[\\/]+/g, " ") || "Artifact", html = f.html.value;
+    trouble(""); result();
     if (way === "text") { send([{ file: new File([html], name + ".html", { type: "text/html" }), folder: "" }]); f.reset(); return; }
-    b.disabled = true; b.textContent = "Drawing";
+    b.disabled = true; b.textContent = "Making pages";
     try { await page(name, html); f.reset(); } catch (x) { trouble(x.message); }
     b.disabled = false; b.textContent = "Send";
   };

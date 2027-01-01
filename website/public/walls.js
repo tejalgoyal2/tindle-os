@@ -84,10 +84,12 @@ async function made() {
   if (ready) return;
   ready = true;
   let file;
-  try { file = await import("./prints.js"); } catch { ready = false; return; }
+  try { file = await import("./prints.js"); await file.pens(); } catch { ready = false; return; }
   drawer = file.draw;
   const jobs = new Map(), seen = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); later(jobs.get(e.target)); } }, { rootMargin: "200px" });
-  $("#prints").replaceChildren(...file.prints.map((print) => {
+  let kind = null;
+  const order = Object.keys(file.kinds);
+  $("#prints").replaceChildren(...file.prints.toSorted((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind)).flatMap((print) => {
     let seed = 1;
     const c = make("canvas", { width: 318, height: 424 }), problem = make("p", { className: "problem", role: "alert" });
     const paintIt = () => { try { drawer(c.getContext("2d"), c.width, c.height, print.id, seed); } catch (e) { console.warn(print.id, e); } };
@@ -102,7 +104,9 @@ async function made() {
     } });
     const again = make("button", { type: "button", className: "plain", textContent: "Another", ariaLabel: `Another ${print.title}`, onclick: () => { seed = 2 + Math.floor(Math.random() * 1e6); paintIt(); look(); } });
     jobs.set(c, paintIt); seen.observe(c);
-    return make("div", {}, see, make("div", { className: "row" }, again, keep), problem);
+    const head = print.kind === kind ? [] : [make("h4", { textContent: file.kinds[print.kind] })];
+    kind = print.kind;
+    return [...head, make("div", {}, see, make("div", { className: "row" }, again, keep), problem)];
   }));
 }
 

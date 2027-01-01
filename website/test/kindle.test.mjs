@@ -45,6 +45,11 @@ for (const look of looks.filter((_, i) => i % 2 === (part === "pages" ? 0 : 1)))
   for (const hour of [2, 6, 12, 18]) {
     const now = new Date(); clock.offset = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 5) - now;
     for (const page of ["home", "shelves", "habits", "words", "puzzles", "sudoku", "camp", "sunmoon", "letters", "twins", "focus", "music", "claude", "more", "pace", "month", "walls"]) { k.go(page); step(400); fine(`${page}, ${look.id}, ${hour}:00`); }
+    if (hour === 12) { // every shelf there is, until it's back at the first
+      k.go("shelves"); step(400); const labels = new Set(), on = () => { for (const p of get(k.page().it, "planks").a) { const l = get(p, "label"); if (l) labels.add(String(l)); } }; on();
+      for (let i = 0; i < 9; i++) { const h = get(k.page().it, "hits").a.find((x) => get(x, "what") === "turn"); if (!h) break; k.gesture("tap", get(h, "x") + get(h, "w") / 2, get(h, "y") + get(h, "h") / 2); step(300); fine(`shelf ${i + 2}, ${look.id}`); if (get(k.page().it, "from") === 1) break; }
+      assert.ok(["Books", "To read", "Articles", "Artifacts", "Manga"].filter((l) => [...labels].some((x) => x.includes(l))).length >= 4, "shelves: " + [...labels]);
+    }
     k.sleep(); step(200); fine(`asleep, ${look.id}`); k.wake(); step(200);
   }
   const tones = new Set(k.screen.d); assert.ok(tones.size > 4, look.id + " has more than black and white");

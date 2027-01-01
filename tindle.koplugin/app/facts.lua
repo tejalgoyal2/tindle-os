@@ -80,7 +80,7 @@ function Facts.device()
     try("reader", function() return tostring(require("version"):getShortVersion()):sub(1, 40) end)
     try("lean", function() return require("tindle/lean").count() end)
     try("have", function()
-        local have = { books = 0, manga = 0, articles = 0 }
+        local have = { books = 0, manga = 0, articles = 0, artifacts = 0 }
         for _, item in ipairs(require("tindle/library").scan().all) do have[item.shelf] = have[item.shelf] + 1 end
         return have
     end)

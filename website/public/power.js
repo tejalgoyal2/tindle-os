@@ -51,7 +51,7 @@ function drawLasts() {
 
 function drawDetails() {
   const { device: d, build, version, kindle } = state.about, v = d ?? {}, have = v.have ?? {}, { today, book } = state, y = today.slice(0, 4);
-  const counts = [["books", "book"], ["manga", "manga chapter"], ["articles", "article"]].filter(([k]) => have[k] > 0).map(([k, one]) => many(have[k], one));
+  const counts = [["books", "book"], ["manga", "manga chapter"], ["articles", "article"], ["artifacts", "artifact"]].filter(([k]) => have[k] > 0).map(([k, one]) => many(have[k], one));
   const year = [...book.r].filter(([x]) => x.startsWith(y)).reduce((n, [, r]) => n + (r.seconds >= 60 ? r.seconds : 0), 0), done = [...book.b.values()].filter((b) => !b.gone && (b.shelf ?? "books") === "books" && b.read > 0.97).length;
   const late = off(), rows = [
     ["Last sync", kindle?.seen && ago(kindle.seen)], ["On it", counts.join(", ")], [`Read in ${y}`, year > 0 && time(year)], ["Books finished", done > 0 && String(done)],

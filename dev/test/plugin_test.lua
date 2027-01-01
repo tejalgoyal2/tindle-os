@@ -612,7 +612,7 @@ do
     is(d.battery, nil, "no battery, no number"); is(d.light, nil, "no light, none"); is(d.warmth, nil, "nor warmth"); is(d.model, nil, "nor a model")
     is(d.w, 1272, "the rest still comes"); is(d.night, false, "night or not"); is(d.lean, 0, "extras off"); is(d.ram > d.ramfree and d.memory > 1e6, true, "memory in bytes")
     is(d.size >= d.free and d.free > 0, true, "storage in bytes"); is(d.up >= 0 and d.up < 3600, true, "since KOReader started: " .. tostring(d.up))
-    is(d.have.books + d.have.manga + d.have.articles, #Library.scan().all, "what's on it")
+    is(d.have.books + d.have.manga + d.have.articles + d.have.artifacts, #Library.scan().all, "what's on it")
     device.screen, device.model = nil, ("x"):rep(60)
     device.hasFrontlight, device.hasNaturalLight = function() return true end, function() return false end
     device.getPowerDevice = function() return { getCapacity = function() return 55 end, isCharging = function() return true end, isFrontlightOn = function() return false end } end
@@ -621,6 +621,19 @@ do
     is(require("json").encode(d):match("problem"), nil, "and it all goes into a sync")
     device.screen = { getWidth = function() return 1272 end, getHeight = function() return 1696 end }
     G_reader_settings = real
+end
+
+-- Artifacts: a folder and a shelf of their own, and shown whole
+do
+    local real, mine = G_reader_settings, dir .. "/ART"
+    G_reader_settings = { readSetting = function(_, k) return k == "home_dir" and mine or nil end, isTrue = function() return false end }
+    Library.forget()
+    is(Library.placeFor{ name = "Bird quiz.pdf", shelf = "artifacts" }, "Artifacts/Bird quiz.pdf", "where one goes")
+    is(Library.placeFor{ name = "x.pdf", shelf = "nonsense" }, "Books/x.pdf", "a shelf it doesn't know is the books")
+    util.makePath(mine .. "/Tindle/Articles"); util.writeToFile("x", mine .. "/Tindle/Artifacts/Bird quiz.pdf"); util.writeToFile("x", mine .. "/Tindle/Articles/News.epub"); util.makePath(mine .. "/Artifacts"); util.writeToFile("x", mine .. "/Artifacts/Own.pdf")
+    local s = Library.scan()
+    is(#s.artifacts, 1, "one artifact"); is(s.artifacts[1].shelf, "artifacts", "on its shelf"); is(s.artifacts[1].name, "Bird quiz.pdf", "that one"); is(#s.articles, 1, "the article isn't one"); is(#s.books, 1, "a folder of yours with that name is still books")
+    G_reader_settings = real; Library.forget()
 end
 
 -- Manga on the shelf, three ways
@@ -762,9 +775,12 @@ do
     file("/usr/bin/otav3", 10); is(Map.updates(root .. "/usr/bin/"), true, "one of the two is enough"); os.remove(root .. "/usr/bin/otav3")
     file("/etc/prettyversion.txt", 5); file("/proc/1/secret", 5000000); file("/var/local/kmc/a", 2600000); file("/mnt/us/documents/My Diary/one.txt", 100); file("/mnt/us/update_1.bin", 10)
     os.execute("ln -s / '" .. root .. "/loop'")
+    file("/var/tmp/chroot/usr/bin/big", 7000000); file("/var/base-local/kmc/a", 2600000); file("/var/tmp/chrootless/b", 10)
+    util.writeToFile("/dev/root / ext4 ro 0 0\nfsp /mnt/us fuse rw 0 0\n/dev/x /mnt/base-us vfat rw 0 0\n/dev/root /var/tmp/chroot ext4 ro 0 0\n/dev/y /var/tmp/chroot/mnt/us vfat rw 0 0\n", root .. "/proc/mounts")
     local text = Map.text(root)
     is(text:match("updates:%s+off") ~= nil, true, "off, it says"); is(text:match("/usr/bin/?\n") ~= nil, true, "a folder two down"); is(text:match("3 MB%s+1%s+/var/local/kmc%s+The jailbreak") ~= nil, true, "how big and what for")
     is(text:match("/proc"), nil, "what isn't files stays out"); is(text:match("Diary"), nil, "nor what your things are called"); is(text:match("loop"), nil, "links aren't followed")
+    is(text:match("chroot/") or text:match("chroot%s") or text:match("base%-local") or text:match("base%-us"), nil, "nothing is counted twice"); is(text:match("7 MB"), nil, "nor in the sums"); is(text:match("/mnt/us%s+fuse") ~= nil, true, "the real one stays")
     is(text:match("Update files here: update_1.bin") ~= nil, true, "an update that waits is named")
 end
 

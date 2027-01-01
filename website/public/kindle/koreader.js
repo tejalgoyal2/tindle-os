@@ -20,7 +20,7 @@ Object.assign(Bitmap.prototype, {
   getPixelP: (b, x, y) => new Pixels(b.d, y * b.w + x), getPixel: (b, x, y) => new Pixel(b.d, floor(y) * b.w + floor(x)),
   setPixel: (b, x, y, c) => { if (x >= 0 && y >= 0 && x < b.w && y < b.h) b.d[floor(y) * b.w + floor(x)] = c.a; },
   fill: (b, c) => { b.d.fill(c.a); },
-  paintRect: (b, x, y, w, h, c) => { const x0 = max(0, floor(x)), x1 = min(b.w, floor(x + w)); if (x1 > x0) for (let r = max(0, floor(y)); r < min(b.h, floor(y + h)); r++) b.d.fill(c.a, r * b.w + x0, r * b.w + x1); },
+  paintRect: (b, x, y, w, h, c) => { if (c?.a === undefined) throw new Error("a colour, not a number"); const x0 = max(0, floor(x)), x1 = min(b.w, floor(x + w)); if (x1 > x0) for (let r = max(0, floor(y)); r < min(b.h, floor(y + h)); r++) b.d.fill(c.a, r * b.w + x0, r * b.w + x1); },
   blitFrom: (b, from, dx = 0, dy = 0, sx = 0, sy = 0, w = from.w, h = from.h) => {
     w = min(w, from.w - sx, b.w - dx);
     for (let r = max(0, -dy); r < min(h, from.h - sy, b.h - dy); r++) b.d.set(from.d.subarray((sy + r) * from.w + sx, (sy + r) * from.w + sx + w), (dy + r) * b.w + dx);

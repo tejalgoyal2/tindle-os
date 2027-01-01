@@ -45,7 +45,8 @@ function Shelves:reload()
     Library.forget()
     if name then
         local found
-        for _i, list in ipairs{ Library.scan().books, Library.scan().articles } do for _j, s in ipairs(list) do if s.items and s.name == name then found = s end end end
+        local lib = Library.scan()
+        for _i, list in ipairs{ lib.books, lib.articles, lib.artifacts } do for _j, s in ipairs(list) do if s.items and s.name == name then found = s end end end
         if not found then return self.app:go("shelves") end
         self.group = found
     end
@@ -102,12 +103,12 @@ function Shelves:sort()
         return
     end
     local now, new, done, manga = {}, {}, {}, {}
-    for _i, s in ipairs{ "books", "articles" } do
+    for _i, s in ipairs{ "books", "articles", "artifacts" } do
         for _j, b in ipairs(self.lib[s]) do
             local read = b.rec and b.rec.read or 0
             if not wanted(b) then -- not this time
             elseif b.items then new[#new + 1] = b
-            elseif s == "articles" then -- they get a pile of their own
+            elseif s ~= "books" then -- they get a pile of their own
             elseif read > 0.97 then done[#done + 1] = b
             elseif read > 0 and not Library.isLater(b) then now[#now + 1] = b
             else new[#new + 1] = b end
@@ -127,13 +128,15 @@ function Shelves:sort()
     end
     each(manga, _("Manga"))
     each(new, #now > 0 and _("To read") or _("Books"))
-    local papers = {}
-    for _i, b in ipairs(self.lib.articles) do if not b.items and wanted(b) then papers[#papers + 1] = b end end
-    if #papers > 0 then
-        open()
-        local at = #self.planks + 1
-        for _i, b in ipairs(papers) do put({ kind = "paper", item = b, name = short(b.rec.title or b.name), w = px(190), gap = px(14) }, self.rise) end
-        self.planks[at].label = _("Articles")
+    for _i, pile in ipairs{ { "articles", _("Articles") }, { "artifacts", _("Artifacts") } } do
+        local papers = {}
+        for _j, b in ipairs(self.lib[pile[1]]) do if not b.items and wanted(b) then papers[#papers + 1] = b end end
+        if #papers > 0 then
+            open()
+            local at = #self.planks + 1
+            for _j, b in ipairs(papers) do put({ kind = "paper", item = b, name = short(b.rec.title or b.name), w = px(190), gap = px(14) }, self.rise) end
+            self.planks[at].label = pile[2]
+        end
     end
     each(done, _("Finished"))
 end
@@ -275,6 +278,13 @@ function Shelves:paper(t, floor)
     self:rect(t.x, y, w, h, self.WHITE)
     outline(self, t.x, y, w, h, l.seed, 0x44)
     self:para(t.name, t.x + px(14), y + px(16), w - px(28), 26, { face = "display", height = px(104), line = 0.15 })
+    if t.item.shelf == "artifacts" then -- a page with tabs to tap
+        local left, right, top, low, tab = t.x + px(18), t.x + w - px(18), y + px(150), y + h - px(18), px(44)
+        outline(self, left, top, right - left, low - top, l.seed + 1, 0xAA)
+        for i = 0, 2 do outline(self, left + i * (tab + px(6)), top - px(20), tab, px(20), l.seed + 2 + i, 0xAA) end
+        self:rect(left + px(4), top - px(15), tab - px(8), px(14), Blitbuffer.Color8(0xAA))
+        return
+    end
     for i = 0, 2 do Scene.stroke(self.bb, { { t.x + px(16), y + px(138) + i * px(18) }, { t.x + w - px(i == 2 and 80 or 18), y + px(137) + i * px(18) } }, px(3), 0xAA, l.seed + i, px(1.2)) end
 end
 

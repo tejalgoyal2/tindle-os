@@ -183,7 +183,7 @@ function pages.storage(self)
     local room, whole = Facts.disk()
     if room then add{ icon = "i-disk", text = _("Free"), value = gb(room) .. " " .. _("of") .. " " .. gb(whole), bar = 1 - room / whole } end
     -- One line for each kind, with the names of what's in it.
-    for _i, k in ipairs{ { "manga", _("Manga"), "i-shelves" }, { "books", _("Books"), "i-book" }, { "articles", _("Articles"), "i-list" } } do
+    for _i, k in ipairs{ { "manga", _("Manga"), "i-shelves" }, { "books", _("Books"), "i-book" }, { "articles", _("Articles"), "i-list" }, { "artifacts", _("Artifacts"), "i-grid" } } do
         local list, weight, names = lib[k[1]], 0, {}
         for _j, b in ipairs(list) do
             weight = weight + Library.weight(b)

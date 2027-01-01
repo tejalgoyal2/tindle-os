@@ -28,7 +28,9 @@ local WHAT = {
     ["/mnt/us/libkh"] = "Part of the jailbreak.",
     ["/mnt/us/mrpackages"] = "Where packages wait to be installed.",
 }
-local SKIP = { ["/proc"] = true, ["/sys"] = true, ["/dev"] = true, ["/mnt/base-us"] = true }
+-- Not really on the disk, or a second door to something that's already in the list.
+local SKIP = { ["/proc"] = true, ["/sys"] = true, ["/dev"] = true, ["/mnt/base-us"] = true, ["/var/base-local"] = true, ["/var/tmp/chroot"] = true }
+local function skipped(path) for p in pairs(SKIP) do if path == p or path:sub(1, #p + 1) == p .. "/" then return true end end end
 
 local function big(n) return n >= 1e9 and ("%.1f GB"):format(n / 1e9) or n >= 1e6 and ("%.0f MB"):format(n / 1e6) or ("%.0f KB"):format(math.ceil(n / 1e3)) end
 
@@ -82,7 +84,7 @@ function Map.text(root)
     add("The parts it's divided into")
     for line in (util.readFromFile(root .. "/proc/mounts") or ""):gmatch("[^\n]+") do
         local from, at, kind, how = line:match("^(%S+) (%S+) (%S+) (%w+)")
-        if from and not at:match("^/proc") and not at:match("^/sys") and not at:match("^/dev") then
+        if from and not skipped(at) then
             local ok, d = pcall(util.diskUsage, root .. at)
             add(("  %-16s %-8s %-10s %s"):format(at, kind, how == "ro" and "locked" or "can change", ok and d and d.total and d.total > 0 and big(d.available) .. " free of " .. big(d.total) or ""))
         end

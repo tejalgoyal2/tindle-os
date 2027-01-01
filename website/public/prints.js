@@ -3,8 +3,11 @@
 import { page } from "./doodles.js";
 const { PI, abs, ceil, cos, floor, hypot, max, min, sin, sqrt } = Math, TAU = 2 * PI;
 
+export const kinds = { pen: "Pen on paper", doodles: "Doodles", walker: "The walker", abstract: "Patterns", nature: "Outside" };
 export const prints = [
   { id: "doodles", title: "Bored in class", kind: "doodles" }, { id: "chalk", title: "On the blackboard", kind: "doodles" }, { id: "snacks", title: "Shopping while hungry", kind: "doodles" }, { id: "outside", title: "Out all day", kind: "doodles" }, { id: "space", title: "Up all night", kind: "doodles" },
+  { id: "pen", title: "Sketchbook", kind: "pen" }, { id: "pen-people", title: "People on the move", kind: "pen" }, { id: "pen-faces", title: "Every kind of face", kind: "pen" }, { id: "pen-animals", title: "Animals", kind: "pen" },
+  { id: "pen-garden", title: "Garden and sea", kind: "pen" }, { id: "pen-kitchen", title: "In the kitchen", kind: "pen" }, { id: "pen-house", title: "Around the house", kind: "pen" }, { id: "pen-odd", title: "Daydreams", kind: "pen" },
   { id: "ridge", title: "Under the moon", kind: "walker" }, { id: "rain", title: "Rain on the way", kind: "walker" }, { id: "bridge", title: "The old bridge", kind: "walker" },
   { id: "snow", title: "First tracks", kind: "walker" }, { id: "rest", title: "A long rest", kind: "walker" },
   { id: "woven", title: "Half woven", kind: "abstract" }, { id: "stones", title: "Five stones", kind: "abstract" }, { id: "cuts", title: "Paper", kind: "abstract" }, { id: "brush", title: "Three strokes", kind: "abstract" }, { id: "leaves", title: "Leaves", kind: "abstract" },
@@ -343,6 +346,12 @@ const draws = {
 };
 
 for (const [id, theme, dark] of [["doodles", "all"], ["chalk", "all", true], ["snacks", "snacks"], ["outside", "outside"], ["space", "night", true]]) draws[id] = (c, w, h, roll, u, seed) => page(c, w, h, theme, seed, roll, dark, (tall, tone, flip) => person(c, 0, 0, tall, tone, { flip }));
+
+// Pen on white paper. These bring a lot of drawings along, so they're fetched only by someone who looks at them.
+export async function pens() {
+  const { sketches } = await import("./pen.js");
+  for (const [id, page] of [["pen", "everything"], ...["people", "faces", "animals", "garden", "kitchen", "house", "odd"].map((p) => ["pen-" + p, p])]) draws[id] = (c, w, h, roll, u, seed) => sketches(c, w, h, page, seed, roll);
+}
 
 // Paint one over the whole canvas. An id nobody knows gives the first.
 export function draw(c, w, h, id, seed = 1) {

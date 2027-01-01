@@ -18,7 +18,7 @@ export function everything() {
     if (have) { if (b.cover) have.cover = `books/${b.id}/cover`; if (b.state === "waiting") { have.waiting = b.id; have.why = b.why; } }
     else if (b.state === "waiting") items.set(k, { ...b, title: b.name.replace(/\.\w+$/, ""), waiting: b.id, cover: b.cover ? `books/${b.id}/cover` : undefined });
   }
-  const out = { books: [], manga: [], articles: [] }, sets = new Map();
+  const out = { books: [], manga: [], articles: [], artifacts: [] }, sets = new Map();
   // A manga, or a folder of books, is one cover however long it is.
   for (const b of items.values()) {
     const name = b.shelf === "manga" ? b.series ?? b.title : b.series, on = out[b.shelf] ?? out.books, k = `${b.shelf} ${name}`;
@@ -160,7 +160,8 @@ function show(shelfName, t) {
 
 // The shelves ----------------------------------------------------------------------------------
 const short = (t) => t?.replace(/:\s.*$/, "") || t;
-const shelfOf = (b) => (b.shelf === "manga" || b.shelf === "articles" ? b.shelf : "books");
+const NAMES = [["books", "Books"], ["manga", "Manga"], ["articles", "Articles"], ["artifacts", "Artifacts"]];
+const shelfOf = (b) => (NAMES.some(([k]) => k === b.shelf) ? b.shelf : "books");
 function count(list) {
   const wait = list.filter(coming).length, leave = list.filter((b) => b.remove).length;
   return [list[0].shelf === "manga" ? `${list.filter((x) => x.read > 0.97).length} of ${list.length} read` : many(list.length, "book"), wait && `${wait} on the way`, leave && `${leave} leaving`].filter(Boolean).join(", ");
@@ -174,22 +175,22 @@ const tile = (s) => {
 
 // How full the Kindle is, and what with.
 function drawRoom() {
-  const { room, device: d } = state.about, sum = { manga: 0, books: 0, articles: 0 };
+  const { room, device: d } = state.about, sum = { manga: 0, books: 0, articles: 0, artifacts: 0 };
   for (const b of state.book.b.values()) if (!b.gone && b.size > 0) sum[shelfOf(b)] += b.size;
-  const parts = [["manga", "Manga"], ["books", "Books"], ["articles", "Articles"]].filter(([k]) => sum[k] > 0), used = d?.size > 0 && d.free >= 0 ? d.size - d.free : 0;
+  const parts = NAMES.filter(([k]) => sum[k] > 0), used = d?.size > 0 && d.free >= 0 ? d.size - d.free : 0;
   const piece = (name, n) => { const i = make("i", { className: name }); i.style.width = (Math.max(0, n) / d.size) * 100 + "%"; return i; };
-  const bar = used && make("div", { className: "room-bar", ariaHidden: "true" }, parts.map(([k]) => piece(k, sum[k])), piece("rest", used - sum.manga - sum.books - sum.articles));
+  const bar = used && make("div", { className: "room-bar", ariaHidden: "true" }, parts.map(([k]) => piece(k, sum[k])), piece("rest", used - Object.values(sum).reduce((a, b) => a + b)));
   $("#room").replaceChildren(...[(parts.length || used) && make("h2", { textContent: used ? `${size(d.free)} free on the Kindle` : "On the Kindle" }), bar,
     parts.length && make("p", { className: "quiet" }, parts.map(([k, name]) => make("span", { className: "key " + k, textContent: `${name} ${size(sum[k])}` }))),
     room?.used > 0 && make("p", { className: "quiet", textContent: `${size(room.used)} waits here for your Kindle, for 30 days at most. Once it's there, it's deleted here.` })].filter(Boolean));
 }
-const EMPTY = { manga: "Drop a folder of CBZ files, or single chapters. File names like “Paper Harbour - Chapter 12” sort themselves.", articles: "Paste a link on the Home page, and it arrives as a clean little book.", books: "Drop a book anywhere on this page. EPUB, PDF, MOBI and most others work." };
+const EMPTY = { manga: "Drop a folder of CBZ files, or single chapters. File names like “Paper Harbour - Chapter 12” sort themselves.", articles: "Paste a link on the Home page, and it arrives as a clean little book.", artifacts: "Something you made with Claude, or any page of your own, becomes pages here. Press Add to paste it, or drop the file anywhere.", books: "Drop a book anywhere on this page. EPUB, PDF, MOBI and most others work." };
 function draw() {
   const all = everything(), in_ = tags.bar(), want = looking.trim().toLowerCase();
   const tagged = (t) => !in_ || (t.list ? in_.includes("=" + t.name) : in_.includes(t.id) || (t.series && in_.includes("=" + t.series)));
   const fits = (t) => !want || [t.title, t.name, t.author, ...(t.list ?? []).slice(0, 1).map((b) => b.author)].some((x) => x?.toLowerCase().includes(want));
   const shown = Object.fromEntries(Object.entries(all).map(([k, list]) => [k, list.filter((t) => tagged(t) && fits(t))]));
-  shelf ??= ["books", "manga", "articles"].sort((a, b) => (all[b][0]?.on ?? -1) - (all[a][0]?.on ?? -1) || all[b].length - all[a].length)[0];
+  shelf ??= NAMES.map(([k]) => k).sort((a, b) => (all[b][0]?.on ?? -1) - (all[a][0]?.on ?? -1) || all[b].length - all[a].length)[0];
   if (want && !shown[shelf].length) shelf = Object.keys(shown).find((k) => shown[k].length) ?? shelf;
   drawRoom(); redraw();
   $("#find").hidden = !want && Object.values(all).flat().length < 12;
@@ -197,7 +198,7 @@ function draw() {
   const now = JSON.stringify([shelf, tags.picked, shown]);
   if (now === drawn.shelf) return;
   drawn.shelf = now;
-  $("#shelf-tabs").replaceChildren(...[["books", "Books"], ["manga", "Manga"], ["articles", "Articles"]].map(([k, name]) => {
+  $("#shelf-tabs").replaceChildren(...NAMES.map(([k, name]) => {
     const b = make("button", { type: "button", onclick: () => { shelf = k; state.draw(); } }, name, make("small", { textContent: shown[k].length }));
     b.setAttribute("role", "tab"); b.setAttribute("aria-selected", k === shelf); b.dataset.f = "shelf." + k;
     return b;

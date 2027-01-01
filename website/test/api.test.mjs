@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { plist } from "../../extras/claude-usage.mjs";
-import { printPage } from "../src/page.js";
+import { named, printPage, runnable, staged } from "../src/page.js";
 
 const real = !!process.env.REAL_BROWSER;
 const PORT = 8797, SPOTIFY = 8798;
@@ -241,8 +241,8 @@ assert.equal((await site_()).device, null, "a newly connected Kindle starts blan
 const good = { w: 1272, h: 1696, battery: 0, charging: false, days: 12.6, hours: 31.5, up_day: 1.2, per_hour: 2.1, per_day: 1.4, clock: -60, free: 2.4e10, size: 2.7e10, memory: 7e7, ram: 5e8, ramfree: 2e8, temp: -3, light: 0, warmth: 10, night: true, up: 4000, model: "PaperWhite6", reader: "v2025.10", lean: 0, have: { books: 3, manga: 120, articles: 0 }, build: 8 };
 await hit("kindle/sync", "POST", { since: 1e12, device: good }, second);
 assert.deepEqual((await site_()).device, good, "every field, zeros included");
-await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 101, charging: "yes", days: -1, temp: 1e6, light: 11, warmth: "3", night: 1, model: "m".repeat(99), lean: -1, have: { books: "3", manga: 4, other: 1 }, password: "x", reading: "../../x", free: null } }, second);
-assert.deepEqual((await site_()).device, { model: "m".repeat(40), have: { manga: 4 } }, "out of range, the wrong kind and unknown are all dropped");
+await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 101, charging: "yes", days: -1, temp: 1e6, light: 11, warmth: "3", night: 1, model: "m".repeat(99), lean: -1, have: { books: "3", manga: 4, artifacts: 2, other: 1 }, password: "x", reading: "../../x", free: null } }, second);
+assert.deepEqual((await site_()).device, { model: "m".repeat(40), have: { manga: 4, artifacts: 2 } }, "out of range, the wrong kind and unknown are all dropped");
 await hit("kindle/sync", "POST", { since: 1e12, device: {} }, second);
 assert.deepEqual((await site_()).device, {}, "a Kindle that says nothing is fine");
 await hit("kindle/sync", "POST", { since: 1e12, device: { battery: 55 } }, second);
@@ -365,7 +365,7 @@ const empty = await room();
 assert.equal(empty.most, 800 * 1024 * 1024);
 assert.ok(empty.used >= 0);
 
-// A page of your own becomes a PDF on the articles shelf.
+// An artifact becomes a PDF on a shelf of its own.
 const third = await pairKindle();
 const print = (body, headers = web) => hit("page", "POST", body, headers);
 const html = `<!doctype html><title>Sums &amp; things</title><body style="background:#eee"><div id="x">before</div><script>document.getElementById("x").textContent = "drawn by script";</script>`;
@@ -376,7 +376,13 @@ assert.equal((await print({ name: "x" })).status, 400);
 assert.equal((await print({ html: "é".repeat(4.2 * 1024 * 1024) })).status, 413, "over 8 MB of bytes");
 const printed = await (await print({ name: "../My: page?.html", html })).json();
 const page = printed.books.find((b) => b.name === "My page .pdf" || b.name === "My page.pdf");
-assert.ok(page && page.state === "waiting" && page.shelf === "articles", "it waits on the articles shelf: " + printed.books.map((b) => b.name));
+assert.ok(page && page.state === "waiting" && page.shelf === "artifacts", "it waits on the artifacts shelf: " + printed.books.map((b) => b.name));
+assert.equal(printed.made.id, page.id); assert.equal(printed.made.title, "My page");
+const peek = await hit(`books/${page.id}/look`, "GET", undefined, web);
+assert.deepEqual([peek.status, peek.headers.get("content-type"), peek.headers.get("x-frame-options")], [200, "application/pdf", "DENY"], "and can be looked at before the Kindle has it");
+assert.equal(Buffer.from(await peek.arrayBuffer()).length, page.size);
+assert.ok([401, 403].includes((await hit(`books/${page.id}/look`, "GET")).status), "only by you");
+assert.equal((await hit("books/0123456789abcdef/look", "GET", undefined, web)).status, 404);
 assert.equal((await room()).used, empty.used + page.size);
 const pdf = Buffer.from(await (await hit("kindle/books/" + page.id, "GET", undefined, third)).arrayBuffer());
 assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
@@ -387,8 +393,12 @@ if (real) {
   console.log("real browser printed", pdf.length, "bytes,", box[0]);
 } else {
   const { action, options } = JSON.parse(pdf.subarray(pdf.indexOf(10) + 1));
-  assert.deepEqual([action, options.pdfOptions.width, options.pdfOptions.height, options.pdfOptions.printBackground, options.emulateMediaType, options.gotoOptions.waitUntil], ["pdf", "4.24in", "5.65in", true, "screen", "networkidle0"]);
-  assert.ok(Math.abs((4.24 - 0.3) * 96 / options.pdfOptions.scale - 680) < 10, "laid out about 680 px wide");
+  assert.deepEqual([action, options.pdfOptions.width, options.pdfOptions.height, options.pdfOptions.printBackground, options.emulateMediaType, options.waitForSelector.selector], ["pdf", "4.24in", "5.65in", true, "screen", "html[data-tindle]"]);
+  const wide = (o) => Math.round((4.24 - 0.3) * 96 / o.pdfOptions.scale);
+  assert.equal(wide(options), 520, "laid out as wide as it says"); assert.equal(options.viewport.width, 520);
+  const large = await (await print({ name: "big", html, size: "large" })).json();
+  assert.equal(wide(JSON.parse(Buffer.from(await (await hit("kindle/books/" + large.made.id, "GET", undefined, third)).arrayBuffer()).toString().split("\n")[1]).options), 410, "larger text is a narrower page");
+  await hit("books/" + large.made.id, "DELETE", undefined, web);
   const named = await (await print({ html })).json();
   assert.ok(named.books.some((b) => b.name === "Sums & things.pdf"), "the page's own title");
   for (const [word, status, say] of [["FAIL-DAILY", 429, /today/], ["FAIL-RATE", 429, /ten seconds/], ["FAIL-BLANK", 422, /Nothing came out/]]) {
@@ -398,6 +408,20 @@ if (real) {
   }
 }
 assert.equal((await printPage({}, "<p>x")).status, 503, "no browser binding");
+// What's pasted may be a page, a drawing or a React component, and the page's own rules don't keep the press out.
+assert.match(runnable('<?xml version="1.0"?>\n<svg viewBox="0 0 1 1"></svg>'), /^<!doctype html>.*<svg viewBox/s);
+assert.match(runnable('```jsx\nimport { Card } from "@/components/ui/card";\nexport default function A() { return <Card/>; }\n```'), /esm\.sh.*|babel/);
+assert.match(runnable('import { Card, CardTitle as T } from "@/components/ui/card";\nexport default () => <Card/>;'), /export const CardTitle = own\.CardTitle/);
+assert.equal(runnable("<p>import this from that</p>"), "<p>import this from that</p>");
+{
+  const out = staged('<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>x</title></head><body>hi</body></html>', 520);
+  assert.ok(!/Content-Security/.test(out)); assert.ok(out.startsWith("<!doctype html><html><head><script>") && out.endsWith("</script>"), "first on stage, and last");
+  assert.equal(out.match(/<\/script>/g).length, 2, "nothing in there ends its own script early");
+  const report = btoa(JSON.stringify({ views: 3, dead: 1 })), head = "%PDF-1.4\n<</Title (tindle:" + report + "~".repeat(480) + ")>> /Type /Pages /Type /Page /Type /Page\n", bytes = new TextEncoder().encode(head);
+  assert.deepEqual(named(bytes, "Café"), { pages: 2, views: 3, dead: 1 });
+  const now = new TextDecoder().decode(bytes);
+  assert.equal(now.length, head.length, "not a byte longer"); assert.match(now, /\/Title <FEFF00430061006600E9> +>>/);
+}
 await hit("books/" + page.id, "DELETE", undefined, web);
 
 // Features, focus days and tags travel like other records.

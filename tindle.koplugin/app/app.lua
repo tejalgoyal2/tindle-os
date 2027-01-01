@@ -757,6 +757,11 @@ function App:prime(file)
     local item = Library.find(file)
     if not item then return end
     local doc = require("docsettings"):open(file)
+    if item.shelf == "artifacts" and doc:readSetting("kopt_page_scroll") == nil then -- made the size of the screen, so it's shown whole
+        doc:saveSetting("kopt_page_scroll", 0)
+        doc:saveSetting("zoom_mode", "page")
+        doc:flush()
+    end
     if item.shelf ~= "manga" then
         local had, want = doc:readSetting("copt_status_line"), Prefs.get("reading", "books") == "top" and 0 or 1
         if had ~= nil and had ~= want then doc:saveSetting("copt_status_line", want); doc:flush() end

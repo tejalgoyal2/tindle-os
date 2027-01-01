@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5
+
+Artifacts
+- A fourth shelf in the library. Paste an artifact on the website, or drop its file: HTML, a React component or an SVG. It's run once, every button is pressed, and each view becomes pages with links between them, so tabs, steps, pop-ups and quizzes still work when you tap them on the Kindle.
+- Dark pages turn light, colours become greys that stay apart, folded parts lie open, and tables that are too wide are made to fit. Three sizes of text.
+- The website says what became of it, and shows the very pages the Kindle will get. If the code doesn't run, it says why and sends nothing.
+
+Wallpapers
+- Pen on paper: eight kinds of pages with black pen drawings, to look at or to copy from. People, faces, animals, garden and sea, kitchen, house, daydreams, and a bit of everything. They're drawn by real people, and no page comes twice.
+- The ready-made wallpapers are sorted by kind.
+
+Fixed
+- The map of the Kindle counted some folders twice.
+
 ## 2.4.1
 
 - The first public version. The README says which parts are a good start for something of your own.

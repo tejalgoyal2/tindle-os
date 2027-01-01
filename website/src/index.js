@@ -54,7 +54,7 @@ const DEVICE = {
   temp: whole(-50, 120), light: whole(0, 10), warmth: whole(0, 10), night: flag, up: whole(0, 1e9),
   model: words(40), reader: words(40), lean: whole(0, 1000), build: whole(1, 1e9), version: words(12), since: whole(1, 1e11), problem: words(600),
   reading: (x) => (typeof x === "string" && /^\w{16}$/.test(x) ? x : undefined),
-  have: (x) => (x && typeof x === "object" ? { books: count(x.books), manga: count(x.manga), articles: count(x.articles) } : undefined),
+  have: (x) => (x && typeof x === "object" ? { books: count(x.books), manga: count(x.manga), articles: count(x.articles), artifacts: count(x.artifacts) } : undefined),
 };
 // Your time zone as your browser knows it: its name, and from which second on it is how many minutes ahead.
 const zoneFrom = (z) => {
@@ -286,6 +286,7 @@ export class Box extends DurableObject {
       if (did("DELETE", "kindle")) { this.sql.exec("DELETE FROM pass WHERE who = 'kindle'"); return json(this.about()); }
       if (did("POST", "books") && !b) return await this.startBook(request);
       if (did("GET", "books") && c === "cover") return this.sendCover(b);
+      if (did("GET", "books") && c === "look") return this.showPages(b);
       if (did("PUT", "books") && c === "cover") return await this.addCover(request, b);
       if (did("GET", "covers")) return this.sendFront(b);
       if (did("PUT", "covers")) return await this.addFront(request, b);
@@ -549,22 +550,22 @@ export class Box extends DurableObject {
   async page(request) {
     const big = () => no(413, "That page is over 8 MB.");
     if (Number(request.headers.get("content-length")) > 2.5 * MOST) return big();
-    const { name, html } = await read(request);
+    const { name, html, size } = await read(request);
     if (typeof html !== "string" || !html.trim()) return no(400, "That page is empty.");
     if (new TextEncoder().encode(html).length > MOST) return big();
-    const given = typeof name === "string" ? fileName(name.replace(/\.(html?|pdf)$/i, "")) : "";
-    const made = await printPage(this.env, html);
+    const title = (typeof name === "string" && fileName(name.replace(/\.(html?|jsx|tsx|svg|pdf)$/i, ""))) || fileName(titleOf(html)) || "Artifact";
+    const made = await printPage(this.env, html, title, size);
     if (!made.data) return no(made.status, made.error);
     if (this.waiting() + made.data.length > ROOM) return no(507, "The mailbox is full until your Kindle picks up what's waiting.");
-    return this.shelve((given || fileName(titleOf(html)) || "Page") + ".pdf", made.data);
+    return this.shelve(title + ".pdf", made.data, "artifacts", { title, ...made.report });
   }
 
-  // Something made here joins the articles shelf.
-  shelve(name, data) {
+  // Something made here joins a shelf. `made` is what there is to say about it.
+  shelve(name, data, shelf = "articles", made) {
     const id = token().slice(0, 16);
-    this.sql.exec("INSERT INTO book (id, name, size, state, at, shelf) VALUES (?, ?, ?, 'arriving', ?, 'articles')", id, name, data.length, Date.now());
+    this.sql.exec("INSERT INTO book (id, name, size, state, at, shelf) VALUES (?, ?, ?, 'arriving', ?, ?)", id, name, data.length, Date.now(), shelf);
     for (let n = 0; n * PIECE < data.length; n++) this.sql.exec("INSERT INTO piece VALUES (?, ?, ?)", id, n, data.slice(n * PIECE, (n + 1) * PIECE).buffer);
-    return this.finishBook(id);
+    return this.finishBook(id, made && { made: { id, ...made } });
   }
 
   async startBook(request) {
@@ -588,14 +589,14 @@ export class Box extends DurableObject {
     return json({});
   }
 
-  finishBook(id) {
+  finishBook(id, more) {
     const book = this.one("SELECT * FROM book WHERE id = ? AND state = 'arriving'", id);
     const got = this.one("SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM piece WHERE book = ?", id).n;
     if (!book || got !== book.size) return no(400, "Some of the book is missing.");
     // Sending the same thing again replaces the earlier one.
     for (const b of this.sql.exec("SELECT id FROM book WHERE name = ? AND series IS ? AND id != ? AND state != 'arriving'", book.name, book.series, id).toArray()) this.dropBook(b.id);
     this.sql.exec("UPDATE book SET state = 'waiting', at = ? WHERE id = ?", Date.now(), id);
-    return json(this.about());
+    return json({ ...this.about(), ...more });
   }
 
   dropBook(id) {
@@ -678,6 +679,13 @@ export class Box extends DurableObject {
       },
     });
     return new Response(body, { headers: { "content-type": "application/octet-stream", "content-length": String(book.size), "cache-control": "no-store" } });
+  }
+
+  // An artifact that's waiting, to look at first: the very pages the Kindle gets.
+  showPages(id) {
+    const r = this.one("SELECT id FROM book WHERE id = ? AND shelf = 'artifacts'", id) ? this.sendBook(id) : no(404, "It's on your Kindle by now.");
+    if (r.ok) for (const [k, v] of [["content-type", "application/pdf"], ["content-disposition", "inline"], ["x-content-type-options", "nosniff"], ["x-frame-options", "DENY"]]) r.headers.set(k, v);
+    return r;
   }
 
   // The Kindle has it safely, so the copy here can go. The name stays as a record. Or it didn't fit or came in pieces:
