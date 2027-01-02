@@ -213,12 +213,12 @@ function Sudoku:compose()
     end
 end
 
--- The name, the time and the slips, then turning the screen and throwing the game away. On its side the name has a
+-- The name, the time and the mistakes, then turning the screen and throwing the game away. On its side the name has a
 -- line of its own.
 function Sudoku:top(left, room, wide)
     local g, W, right = self.game, self.W, left + room
     local name, time = g.daily and _("Today's puzzle") or LEVELS[g.level][1], clock(g.spent or 0)
-    local slips = g.slips == 0 and _("No slips") or g.slips .. " " .. (g.slips == 1 and _("slip") or _("slips"))
+    local slips = g.slips == 0 and _("No mistakes") or g.slips .. " " .. (g.slips == 1 and _("mistake") or _("mistakes"))
     self:icon("i-turn", right - px(112), px(62), 50, 0x11)
     self:hit(right - px(160), 0, px(95), px(110), "turn")
     self:icon("i-close", right - px(18), px(62), 42, 0x11)
@@ -348,7 +348,7 @@ function Sudoku:lobby()
     if g and g.done then
         self:icon("d-star", M + px(60), y + px(60), 110, 0x33)
         self:text(_("Solved in") .. " " .. clock(g.spent or 0), M + px(140), y + px(60), 58, { face = "display" })
-        self:text((g.slips or 0) == 0 and _("Without a single slip.") or g.slips .. " " .. (g.slips == 1 and _("slip along the way.") or _("slips along the way.")), M + px(140), y + px(108), 34, { color = self.DIM })
+        self:text((g.slips or 0) == 0 and _("Without a single mistake.") or g.slips .. " " .. (g.slips == 1 and _("mistake along the way.") or _("mistakes along the way.")), M + px(140), y + px(108), 34, { color = self.DIM })
         y = y + px(150)
     end
     local today = Store.today()
