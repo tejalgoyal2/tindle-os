@@ -5,12 +5,16 @@ local Scene = require("tindle/scene")
 local Store = require("tindle/store")
 local _ = require("gettext")
 local Blitbuffer = require("ffi/blitbuffer")
+local UIManager = require("ui/uimanager")
 local px = Page.px
 local band, bor, bnot, lshift = bit.band, bit.bor, bit.bnot, bit.lshift
 
 local Sudoku = Page:extend{ place = "puzzles", deep = true }
 local LEVELS = { { _("Easy"), 38 }, { _("Medium"), 31 }, { _("Hard"), 26 } }
-local CELL, X0, Y0
+-- Dark, so every number is easy to read on e-ink: black ink on white, and soft greys only behind.
+local BLACK, LINE, NEAR, SAME, HERE = Blitbuffer.COLOR_BLACK, Blitbuffer.Color8(0x66), 0xDD, 0xBB, 0xAA
+-- A quarter further round each time: upright, a long side, upside down, the other long side.
+local NEXT = { [0] = 1, [1] = 3, [3] = 2, [2] = 0 }
 
 local ROW, COL, BOX = {}, {}, {}
 for i = 1, 81 do
@@ -90,8 +94,8 @@ function Sudoku:setup()
     local g = self.game
     if g and not (type(g.given) == "table" and #g.given == 81 and type(g.answer) == "table" and #g.answer == 81 and type(g.cells) == "table" and #g.cells == 81) then g = nil; self.game = nil end
     if g then g.notes, g.past, g.slips, g.spent, g.level = g.notes or {}, g.past or {}, g.slips or 0, g.spent or 0, g.level or 1 end
-    CELL = math.floor((self.W - px(76)) / 9)
-    X0, Y0 = math.floor((self.W - CELL * 9) / 2), px(146)
+    local side = math.floor(tonumber(Store.file:readSetting("sudoku_side")) or 0) % 4
+    if side ~= 0 then self:stand(side) end
 end
 
 local function stats() return Store.file:readSetting("sudoku_stats") or { best = {}, solved = {}, days = {} } end
@@ -103,7 +107,7 @@ function Sudoku:start(level)
     local real = daily and 1 + tonumber(today:sub(9, 10)) % 3 or level
     local given, answer = Sudoku.make(LEVELS[real][2])
     self.game = { given = given, answer = answer, cells = { unpack(given) }, notes = {}, past = {}, level = real, daily = daily and today or nil, slips = 0, spent = 0, last = os.time() }
-    self.at, self.pencil, self.lock, self.hint = nil, false, nil, nil
+    self.at, self.pencil, self.lock, self.hint, self.asking = nil, false, nil, nil, nil
     math.randomseed(os.time())
     self:keep()
 end
@@ -168,124 +172,183 @@ end
 
 -- Drawing ----------------------------------------------------------------------------------
 
+-- Upright, the board is nearly as wide as the screen, with the name above it and the numbers under it. On its
+-- side it is nearly as tall, with everything else beside it. The places stay along the bottom, so you can go and
+-- read and come back to the same game.
 function Sudoku:compose()
     if not self.game or self.game.done then return self:lobby() end
-    local g, W, M = self.game, self.W, self.M
     self:beat()
-    -- One quiet line above the board
-    self:text(g.daily and _("Today's puzzle") or LEVELS[g.level][1], M, px(94), 60, { face = "display" })
-    self:text(clock(g.spent or 0), W / 2 + px(60), px(92), 44, { align = "center", color = self.GREY })
-    self:text(g.slips == 0 and _("No slips") or g.slips .. " " .. (g.slips == 1 and _("slip") or _("slips")), W - M - px(76), px(90), 34, { align = "right", color = self.GREY })
-    self:icon("i-close", W - M - px(18), px(78), 40, 0x55)
-    self:hit(W - px(130), 0, px(130), px(140), "leave")
+    local W, H = self.W, self.H
+    local wide, foot = W > H, H - Page.NAV
+    local cell = math.floor((wide and foot - px(16) or math.min(W - px(62), foot - px(366))) / 9)
+    local long = cell * 9
+    local x0 = math.floor(((wide and foot or W) - long) / 2)
+    local y0 = wide and x0 or px(126)
+    -- Where everything that isn't the board goes: from where, and how wide
+    local left = wide and x0 + long + px(24) or self.M
+    local room = wide and W - left - px(22) or W - 2 * self.M
+    self:top(left, room, wide)
+    self:board(x0, y0, cell)
 
-    local at, h = self.at, self.hint
+    local y = wide and px(210) or y0 + long + px(10)
+    local bottom = wide and y0 + long or foot
+    if self.asking then
+        self:say("i-close", _("Stop here? This puzzle will be thrown away."), left, y, room, bottom, wide, { _("Keep playing"), "stay" }, { _("Stop"), "stop" })
+    elseif self.hint then
+        self:say("i-bulb", self.hint.text, left, y, room, bottom, wide, { _("I see it"), "hint" }, { self.hint.wrong and _("Clear it") or _("Put it in"), "apply" })
+    elseif wide then
+        -- Four buttons two by two, and the numbers like a telephone's, ending where the board ends
+        local gap = px(12)
+        local w, h = (room - gap) / 2, px(100)
+        for i, t in ipairs(self:buttons()) do self:tool(t, left + (i - 1) % 2 * (w + gap), y + math.floor((i - 1) / 2) * (h + gap), w, h, true) end
+        local from = px(460)
+        local kw, high = (room - 2 * gap) / 3, math.floor((bottom - from - 2 * gap) / 3)
+        for v = 1, 9 do self:key(v, left + (v - 1) % 3 * (kw + gap), from + math.floor((v - 1) / 3) * (high + gap), kw, high) end
+    else
+        local tools, high = self:buttons(), px(78)
+        local w = long / #tools
+        for i, t in ipairs(tools) do self:tool(t, x0 + (i - 1) * w, y, w, high) end
+        y = y + high + px(8)
+        for v = 1, 9 do self:key(v, x0 + (v - 1) * cell + px(4), y, cell - px(8), bottom - px(6) - y) end
+    end
+end
+
+-- The name, the time and the slips, then turning the screen and throwing the game away. On its side the name has a
+-- line of its own.
+function Sudoku:top(left, room, wide)
+    local g, W, right = self.game, self.W, left + room
+    local name, time = g.daily and _("Today's puzzle") or LEVELS[g.level][1], clock(g.spent or 0)
+    local slips = g.slips == 0 and _("No slips") or g.slips .. " " .. (g.slips == 1 and _("slip") or _("slips"))
+    self:icon("i-turn", right - px(112), px(62), 50, 0x11)
+    self:hit(right - px(160), 0, px(95), px(110), "turn")
+    self:icon("i-close", right - px(18), px(62), 42, 0x11)
+    self:hit(right - px(65), 0, W - right + px(65), px(110), "leave")
+    if wide then
+        local tw = self:text(time, left, px(80), 48, { color = self.DIM })
+        self:text(slips, left + tw + px(30), px(78), 34, { color = self.DIM })
+        self:text(name, left, px(168), 56, { face = "display", color = BLACK, width = room })
+    else
+        self:text(name, left, px(90), 56, { face = "display", color = BLACK, width = px(500) })
+        self:text(time, W / 2 + px(60), px(88), 46, { align = "center", color = self.DIM })
+        self:text(slips, right - px(170), px(86), 34, { align = "right", color = self.DIM })
+    end
+end
+
+function Sudoku:board(x0, y0, cell)
+    local g, h, at = self.game, self.hint, self.at
+    local long = cell * 9
     local digit = self.lock or at and g.cells[at] > 0 and g.cells[at] or nil
     for i = 1, 81 do
-        local x, y, n = X0 + (COL[i] - 1) * CELL, Y0 + (ROW[i] - 1) * CELL, g.cells[i]
-        local tone = BOX[i] % 2 == 0 and 0xFF or 0xEE
-        if h and not h.wrong then if h.unit and h.unit[i] == h.number or not h.unit and sees(i, h.at) then tone = 0xDD end
-        elseif at and sees(i, at) then tone = 0xDD end
-        if digit and n == digit then tone = 0xAA end
-        if h and i == h.at then tone = 0x99 elseif not h and i == at then tone = 0x88 end
-        self.bb:paintRect(x, y, CELL, CELL, Blitbuffer.Color8(tone))
+        local x, y, n = x0 + (COL[i] - 1) * cell, y0 + (ROW[i] - 1) * cell, g.cells[i]
+        local tone = 0xFF
+        if h and not h.wrong then if h.unit and h.unit[i] == h.number or not h.unit and sees(i, h.at) then tone = NEAR end
+        elseif at and sees(i, at) then tone = NEAR end
+        if digit and n == digit then tone = SAME end
+        if h and i == h.at or not h and i == at then tone = HERE end
+        self.bb:paintRect(x, y, cell, cell, Blitbuffer.Color8(tone))
         if n > 0 then
             local fixed = g.given[i] > 0
             local wrong = not fixed and n ~= g.answer[i]
-            self:text(tostring(n), x + CELL / 2, y + CELL / 2 + px(26), 72, { align = "center", bold = fixed, color = wrong and self.GREY or self.INK }) -- one typeface for every number: heavy came with the puzzle, light is yours
-            if wrong then Scene.stroke(self.bb, { { x + px(26), y + CELL - px(26) }, { x + CELL - px(26), y + px(26) } }, px(5), 0x11, i, px(1.5)) end
+            self:text(tostring(n), x + cell / 2, y + cell / 2 + px(32), 90, { align = "center", bold = true, color = wrong and self.DIM or BLACK }) -- every number alike, the puzzle's and yours
+            if wrong then Scene.stroke(self.bb, { { x + px(26), y + cell - px(26) }, { x + cell - px(26), y + px(26) } }, px(6), 0x00, i, px(1.5)) end
         else
             local notes = g.notes[i] or 0
             if notes > 0 then
                 for v = 1, 9 do
                     if band(notes, lshift(1, v - 1)) ~= 0 then
-                        self:text(tostring(v), x + ((v - 1) % 3 + 0.5) * CELL / 3, y + (math.floor((v - 1) / 3) + 0.8) * CELL / 3 - px(2), 30, { align = "center", bold = v == digit, color = v == digit and self.INK or self.GREY })
+                        self:text(tostring(v), x + ((v - 1) % 3 + 0.5) * cell / 3, y + (math.floor((v - 1) / 3) + 0.82) * cell / 3 - px(2), 35, { align = "center", bold = true, color = v == digit and BLACK or self.SLATE })
                     end
                 end
             end
         end
-        self:hit(x, y, CELL, CELL, "cell", i)
+        self:hit(x, y, cell, cell, "cell", i)
     end
-    for i = 1, 8 do
-        local thick = i % 3 == 0
-        local w, tone = px(thick and 5 or 2), Blitbuffer.Color8(thick and 0x33 or 0xAA)
-        self:rect(X0 + i * CELL - w / 2, Y0, w, CELL * 9, tone)
-        self:rect(X0, Y0 + i * CELL - w / 2, CELL * 9, w, tone)
+    for _p, thick in ipairs{ false, true } do -- the thick lines last, so nothing crosses them
+        local w, tone = px(thick and 7 or 3), thick and BLACK or LINE
+        for i = 1, 8 do if (i % 3 == 0) == thick then
+            self:rect(x0 + i * cell - w / 2, y0, w, long, tone)
+            self:rect(x0, y0 + i * cell - w / 2, long, w, tone)
+        end end
     end
-    local cursor = h and h.at or at
-    if cursor then self:frame(X0 + (COL[cursor] - 1) * CELL + px(2), Y0 + (ROW[cursor] - 1) * CELL + px(2), CELL - px(4), CELL - px(4), 6, 10) end
-    self:rect(X0 - px(6), Y0 - px(6), CELL * 9 + px(12), px(20), self.WHITE); self:rect(X0 - px(6), Y0, CELL * 9 + px(12), px(1), self.WHITE)
-    self:edge()
-    self:below(Y0 + CELL * 9 + px(14), digit)
-end
-
--- The board's round edge: what sticks out past the corners is wiped away, then the line goes on.
-function Sudoku:edge()
-    local r, long = px(22), CELL * 9
-    for i = 1, 81 do
-        if (ROW[i] == 1) then -- the top strip above was wiped; put the first row's tones back
-            local x, y = X0 + (COL[i] - 1) * CELL, Y0
-            local c = self.bb:getPixel(x + px(12), y + px(18)).a
-            self.bb:paintRect(x, y, CELL, px(15), Blitbuffer.Color8(c))
-        end
-    end
-    for _i, k in ipairs{ 3, 6 } do self:rect(X0 + k * CELL - px(2.5), Y0, px(5), px(16), Blitbuffer.Color8(0x33)) end
+    -- The board's round edge: what sticks out past the corners is wiped away, then the line goes on.
+    local r = px(20)
     for dy = 0, r do for dx = 0, r do
         if (r - dx) ^ 2 + (r - dy) ^ 2 > r * r then
-            for _i, p in ipairs{ { X0 + dx, Y0 + dy }, { X0 + long - 1 - dx, Y0 + dy }, { X0 + dx, Y0 + long - 1 - dy }, { X0 + long - 1 - dx, Y0 + long - 1 - dy } } do self.bb:setPixel(p[1], p[2], Blitbuffer.COLOR_WHITE) end
+            for _i, p in ipairs{ { x0 + dx, y0 + dy }, { x0 + long - 1 - dx, y0 + dy }, { x0 + dx, y0 + long - 1 - dy }, { x0 + long - 1 - dx, y0 + long - 1 - dy } } do self.bb:setPixel(p[1], p[2], Blitbuffer.COLOR_WHITE) end
         end
     end end
-    self:frame(X0 - px(2), Y0 - px(2), long + px(4), long + px(4), 6, 24)
+    self:frame(x0 - px(3), y0 - px(3), long + px(6), long + px(6), 7, 23, BLACK)
+    local cursor = h and h.at or at
+    if cursor then self:frame(x0 + (COL[cursor] - 1) * cell + px(3), y0 + (ROW[cursor] - 1) * cell + px(3), cell - px(6), cell - px(6), 7, 12, BLACK) end
 end
 
-function Sudoku:below(y, digit)
-    local g, W, h = self.game, self.W, self.hint
-    if h then
-        self:icon("i-bulb", self.M + px(24), y + px(40), 58, 0x33)
-        self:para(h.text, self.M + px(76), y + px(8), W - 2 * self.M - px(76), 36, { height = px(110), line = 0.2 })
-        local w = (W - 2 * self.M - px(24)) / 2
-        self:button(_("I see it"), self.M, y + px(130), w, px(92), "hint")
-        self:button(h.wrong and _("Clear it") or _("Put it in"), self.M + w + px(24), y + px(130), w, px(92), "apply", nil, true)
-        return
+-- { drawing, name, what, greyed, switched on }
+function Sudoku:buttons()
+    return { { "i-undo", _("Undo"), "undo", #self.game.past == 0 }, { "i-erase", _("Erase"), "number" }, { "i-pencil", _("Notes"), "pencil", nil, self.pencil }, { "i-bulb", _("Hint"), "hint" } }
+end
+
+-- The drawing and its name side by side, so the row stays low
+function Sudoku:tool(t, x, y, w, h, boxed)
+    if t[5] then self:rect(x + (boxed and 0 or px(14)), y, w - (boxed and 0 or px(28)), h, self.SLATE, 28)
+    elseif boxed then self:rect(x, y, w, h, self.MIST, 28) end
+    local left = x + (w - px(60) - self:text(t[2], 0, 0, 34, { measure = true })) / 2
+    self:icon(t[1], left + px(22), y + h / 2, 46, t[5] and 255 or t[4] and 0x99 or 0x11)
+    self:text(t[2], left + px(60), y + h / 2 + px(12), 34, { color = t[5] and self.WHITE or t[4] and Blitbuffer.Color8(0x99) or BLACK })
+    self:hit(x, y, w, h, t[3], 0)
+end
+
+-- A number to put in, with a dot under it for each one of it that is still to come: three to a row, filled from
+-- the top left.
+function Sudoku:key(v, x, y, w, h)
+    local g, at, n = self.game, self.at, 9
+    for i = 1, 81 do if g.cells[i] == v then n = n - 1 end end
+    local digit = self.lock or at and g.cells[at] > 0 and g.cells[at] or nil
+    local locked = self.lock == v
+    if n > 0 or locked then self:rect(x, y, w, h, locked and self.SLATE or digit == v and self.PALE or self.MIST, 22) end
+    local base = y + math.floor(h * 0.43)
+    self:text(tostring(v), x + w / 2, base, 68, { align = "center", bold = true, color = locked and self.WHITE or n <= 0 and self.PALE or BLACK })
+    local d, gap = px(15), px(7)
+    local from = x + (w - 3 * d - 2 * gap) / 2
+    for k = 0, n - 1 do self:rect(from + k % 3 * (d + gap), base + px(14) + math.floor(k / 3) * (d + gap), d, d, locked and self.WHITE or self.INK, 8) end
+    self:hit(x, y, w, h, "number", v)
+end
+
+-- Something to say and two answers to it, where the buttons and numbers were.
+function Sudoku:say(icon, text, x, y, w, bottom, wide, no, yes)
+    local gap, high = px(wide and 14 or 24), px(wide and 96 or 90)
+    if wide then
+        self:icon(icon, x + px(30), y + px(80), 60, 0x11)
+        self:para(text, x, y + px(150), w, 40, { height = px(420), line = 0.25, color = BLACK })
+        self:button(no[1], x, bottom - 2 * high - gap, w, high, no[2])
+        self:button(yes[1], x, bottom - high, w, high, yes[2], nil, true)
+    else
+        self:icon(icon, x + px(24), y + px(44), 58, 0x11)
+        self:para(text, x + px(76), y + px(8), w - px(76), 38, { height = px(112), line = 0.2, color = BLACK })
+        local half = (w - gap) / 2
+        self:button(no[1], x, y + px(130), half, high, no[2])
+        self:button(yes[1], x + half + gap, y + px(130), half, high, yes[2], nil, true)
     end
-    local tools = { { "i-undo", _("Undo"), "undo", #g.past == 0 }, { "i-erase", _("Erase"), "number" }, { "i-pencil", _("Notes"), "pencil", nil, self.pencil }, { "i-bulb", _("Hint"), "hint" } }
-    local w = (W - 2 * X0) / #tools
-    for i, t in ipairs(tools) do
-        local x = X0 + (i - 0.5) * w
-        if t[5] then self:rect(x - w / 2 + px(14), y, w - px(28), px(100), self.SLATE, 30) end
-        self:icon(t[1], x, y + px(34), 48, t[5] and 255 or t[4] and 0xBB or 0x33)
-        self:text(t[2], x, y + px(86), 27, { align = "center", color = t[5] and self.WHITE or t[4] and self.PALE })
-        self:hit(x - w / 2, y - px(6), w, px(110), t[3], 0)
-    end
-    y = y + px(112)
-    local left = {}
-    for v = 1, 9 do left[v] = 9 end
-    for i = 1, 81 do if g.cells[i] > 0 then left[g.cells[i]] = left[g.cells[i]] - 1 end end
-    for v = 1, 9 do
-        local x, n = X0 + (v - 1) * CELL, math.max(0, left[v])
-        local locked = self.lock == v
-        if n > 0 or locked then self:rect(x + px(4), y, CELL - px(8), px(118), locked and self.SLATE or digit == v and self.PALE or self.MIST, 22) end
-        self:text(tostring(v), x + CELL / 2, y + px(62), 60, { align = "center", color = locked and self.WHITE or n == 0 and self.PALE })
-        -- How many are still to come: a little box that empties as you go.
-        if n > 0 then for k = 0, 8 do
-            local on = k < n
-            self:rect(x + CELL / 2 - px(20) + k % 3 * px(15), y + px(76) + math.floor(k / 3) * px(12), px(9), px(9), on and (locked and self.WHITE or self.GREY) or (locked and self.GREY or self.PALE), 5)
-        end end
-        self:hit(x, y - px(4), CELL, px(130), "number", v)
-    end
+end
+
+function Sudoku:turn()
+    self:stand(NEXT[self.side])
+    Store.keep("sudoku_side", self.side)
+    self:wipe()
+    UIManager:setDirty(self, function() return "full", self.dimen end) -- everything moved, so the whole screen is cleared
 end
 
 function Sudoku:back() self.app:go("puzzles") end
 
 function Sudoku:lobby()
     local W, M, g, st = self.W, self.M, self.game, stats()
+    local wide = W > self.H
     local land = self:header(_("Sudoku"), "sudoku", 127, px(262), _("Puzzles"), { moon = { 0.72, 62, 36 } })
     for i, at in ipairs{ 0.6, 0.66, 0.93 } do self:plant(land, Scene.tree("todo", os.date("*t").month), at, 50 + i * 6, 1 + i % 2, 0x66, i == 2) end
     local y = px(286)
     if g and g.done then
         self:icon("d-star", M + px(60), y + px(60), 110, 0x33)
         self:text(_("Solved in") .. " " .. clock(g.spent or 0), M + px(140), y + px(60), 58, { face = "display" })
-        self:text((g.slips or 0) == 0 and _("Without a single slip.") or g.slips .. " " .. (g.slips == 1 and _("slip along the way.") or _("slips along the way.")), M + px(140), y + px(108), 34, { color = self.GREY })
+        self:text((g.slips or 0) == 0 and _("Without a single slip.") or g.slips .. " " .. (g.slips == 1 and _("slip along the way.") or _("slips along the way.")), M + px(140), y + px(108), 34, { color = self.DIM })
         y = y + px(150)
     end
     local today = Store.today()
@@ -293,22 +356,27 @@ function Sudoku:lobby()
     while st.days[d] and run < 999 do run, d = run + 1, Store.shift(d, -1) end
     local cards = { { 0, _("Today's puzzle"), st.days[today] and _("Done for today") or run > 0 and run .. " " .. (run == 1 and _("day in a row") or _("days in a row")) or _("A new one every day") } }
     for i, l in ipairs(LEVELS) do cards[i + 1] = { i, l[1], st.solved[i] and st.solved[i] .. " " .. _("solved") .. ", " .. _("best") .. " " .. clock(st.best[i]) or ({ _("A warm-up"), _("Takes some thought"), _("Bring a pencil") })[i] } end
+    -- One under the other, or two by two on its side
+    local cols, gap = wide and 2 or 1, px(22)
+    local w, h = math.floor((W - 2 * M - (cols - 1) * gap) / cols), px(wide and 250 or 216)
     for i, c in ipairs(cards) do
-        local h = px(216)
-        self:rect(M, y, W - 2 * M, h, self.MIST, 36)
+        local x, top = M + (i - 1) % cols * (w + gap), y + math.floor((i - 1) / cols) * (h + gap)
+        self:rect(x, top, w, h, self.MIST, 36)
         -- A tiny board, fuller for the easier ones
-        local s, bx, by = px(17), M + px(34), y + px(32)
+        local s = px(17)
+        local bx, by = x + px(34), top + math.floor((h - s * 9) / 2)
         self:rect(bx - px(4), by - px(4), s * 9 + px(5), s * 9 + px(5), self.WHITE, 8)
         for k = 0, 80 do
             local filled = (k * 37 + i * 11) % 81 < ({ 34, 44, 33, 24 })[i]
             self:rect(bx + k % 9 * s, by + math.floor(k / 9) * s, s - px(3), s - px(3), filled and (k % 7 == 0 and self.GREY or self.PALE) or self.MIST, 3)
         end
-        self:text(c[2], M + px(230), y + px(106), 56, { face = "display" })
-        self:text(c[3], M + px(230), y + px(156), 34, { color = self.GREY })
-        self:icon("i-right", W - M - px(56), y + h / 2, 48, 0x55)
-        self:hit(M, y, W - 2 * M, h, "start", c[1])
-        y = y + h + px(22)
+        self:text(c[2], x + px(230), top + h / 2 - px(2), 56, { face = "display", width = w - px(320) })
+        self:text(c[3], x + px(230), top + h / 2 + px(48), 34, { color = self.DIM, width = w - px(320) })
+        self:icon("i-right", x + w - px(56), top + h / 2, 48, 0x55)
+        self:hit(x, top, w, h, "start", c[1])
     end
+    y = y + math.ceil(#cards / cols) * (h + gap)
+    self:button(_("Turn the screen"), (W - px(500)) / 2, y + px(6), px(500), px(92), "turn", nil, false, "i-turn")
 end
 
 -- Playing ----------------------------------------------------------------------------------
@@ -343,11 +411,13 @@ end
 function Sudoku:tapped(what, arg)
     local g = self.game
     if what == "start" then self:start(arg) self:refresh() return end
+    if what == "turn" then self:turn() return end
     if not g then return end
-    if what == "leave" then
-        self.app:sure(_("Stop here? This puzzle will be thrown away."), _("Stop"), function() self.game = nil; self:keep(); self:refresh() end)
-        return
-    elseif what == "cell" then
+    -- Asked on the page itself, so the question stands the same way up as the board
+    if what == "leave" then self.asking, self.hint = true, nil; self:refresh() return end
+    if what == "stop" and self.asking then self.asking, self.game = nil, nil; self:keep(); self:refresh() return end
+    self.asking = nil
+    if what == "cell" then
         self.hint = nil
         if self.lock and g.given[arg] == 0 then self.at = arg; self:write(arg, self.lock) else self.at = arg end
     elseif what == "pencil" then self.pencil = not self.pencil

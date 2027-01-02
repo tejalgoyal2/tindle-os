@@ -1,11 +1,9 @@
 -- Desk clock: propped up, the Kindle stays awake with the time in the sky over your month. The sky changes with
 -- the hours; only the time itself is redrawn each minute. It stands upright or on either long side: the drawing
 -- in the corner turns it. On the battery it goes on until that is nearly empty.
-local Blitbuffer = require("ffi/blitbuffer")
 local Device = require("device")
 local Geom = require("ui/geometry")
 local UIManager = require("ui/uimanager")
-local ffi = require("ffi")
 local Clock = require("tindle/clock")
 local Light = require("tindle/light")
 local Page = require("tindle/page")
@@ -17,11 +15,11 @@ local Store = require("tindle/store")
 local _ = require("gettext")
 local px = Page.px
 
-local Desk = Page:extend{ side = 0 } -- 0 upright, 1 and 2 on a long side
+local Desk = Page:extend{}
 local LOW = 12 -- percent: from here on it may fall asleep like any other page
 
 function Desk:setup()
-    self:stand(tonumber(Store.file:readSetting("desk_side")) or 0)
+    self:stand(math.floor(tonumber(Store.file:readSetting("desk_side")) or 0) % 3)
     self.tick = Safe.wrap("desk clock", function()
         Clock.set()
         self:hold()
@@ -52,12 +50,6 @@ function Desk:minute()
 end
 function Desk:still() if self.tick then UIManager:unschedule(self.tick) end end
 
-function Desk:stand(side)
-    self.side = side % 3
-    local w, h = self.dimen.w, self.dimen.h
-    if self.side == 0 then self.W, self.H = w, h else self.W, self.H = h, w end
-end
-
 function Desk:compose()
     local wide = self.side ~= 0
     -- The mountains stay below what's written.
@@ -76,34 +68,9 @@ function Desk:compose()
     if self.full then self:text(self.full > LOW and self.full .. "%, " .. _("on the battery") or self.full .. "%, " .. _("so it may fall asleep now"), self.M, px(76), 32, { color = ink }) end
 end
 
--- On its side the page is drawn wide and then turned: its left edge goes to the bottom, or to the top.
-function Desk:turned(flat)
-    local w, h, up = flat:getWidth(), flat:getHeight(), self.side == 1
-    local out, rows = Blitbuffer.new(h, w, Blitbuffer.TYPE_BB8), {}
-    for y = 0, w - 1 do rows[y] = ffi.cast("uint8_t *", out:getPixelP(0, y)) end
-    for y = 0, h - 1 do
-        local line = ffi.cast("uint8_t *", flat:getPixelP(0, y))
-        local x = up and y or h - 1 - y
-        for along = 0, w - 1 do rows[up and w - 1 - along or along][x] = line[along] end
-    end
-    return out
-end
-function Desk:draw()
-    Page.draw(self)
-    if self.side == 0 then return end
-    local flat = self.bb
-    self.bb = self:turned(flat)
-    flat:free()
-end
-function Desk:paintTo(bb, x, y)
-    Safe.call("painting the desk clock", function()
-        if not self.bb then self:draw() end
-        bb:blitFrom(self.bb, x, y, 0, 0, self.dimen.w, self.dimen.h)
-    end)
-end
 -- Draw again; of the screen, only where this part of the page ended up.
 function Desk:again(x, y, w, h, how)
-    if self.side == 1 then x, y, w, h = y, self.W - x - w, h, w elseif self.side == 2 then x, y, w, h = self.H - y - h, x, h, w end
+    x, y, w, h = self:where(x, y, w, h)
     if self.bb then self.bb:free(); self.bb = nil end
     local part = Geom:new{ x = math.floor(x), y = math.floor(y), w = math.floor(w), h = math.floor(h) }
     UIManager:setDirty(self, function() return how or "ui", part end)
@@ -117,10 +84,9 @@ end
 
 function Desk:onTap(_arg, ges)
     Safe.call("the desk clock", function()
-        local x, y = ges.pos.x, ges.pos.y
-        if self.side == 1 then x, y = self.W - y, x elseif self.side == 2 then x, y = y, self.H - x end
+        local x, y = self:finger(ges.pos.x, ges.pos.y)
         if x < self.W - px(190) or y > px(190) then return self.app:go("more") end
-        self:stand(self.side + 1)
+        self:stand((self.side + 1) % 3)
         Store.keep("desk_side", self.side)
         self:refresh()
     end)
@@ -131,7 +97,6 @@ function Desk:onSwipe(_arg, ges)
     if what then Light.along(what, ges.direction == "north", ges.distance) else self.app:go("more") end
     return true
 end
-function Desk:onTwoFingerSwipe(arg, ges) return self.side ~= 0 or Page.onTwoFingerSwipe(self, arg, ges) end -- on its side, up isn't up
 function Desk:onCloseWidget()
     Power.awake("desk", false)
     Page.onCloseWidget(self)

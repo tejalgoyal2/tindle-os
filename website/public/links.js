@@ -14,7 +14,7 @@ function drawPair() {
   $("#shown").replaceChildren(...(code ? [make("p", { textContent: "On the Kindle: More, Connection, Connect your website. Type this within ten minutes:" }), make("strong", { className: "letters", textContent: `${code.code.slice(0, 4)} ${code.code.slice(4)}` })] : []));
   const auto = plain("sync").auto ?? 1;
   $("#sync-rows").hidden = !kindle;
-  $("#sync-rows").replaceChildren(picks("Sync by itself", [["Never", 0], ["Once a day", 1], ["Every few hours", 4]], auto, (v) => change("sync", { auto: v }), "sync.auto", auto ? "Each time it turns on Wi-Fi for a moment. Tap Sync for one right away." : "Now only when you tap Sync on the Kindle. That saves a little battery."));
+  $("#sync-rows").replaceChildren(picks("Sync by itself", [["Never", 0], ["Every few hours", 4], ["Once a day", 1], ["Once a week", 7], ["Once a month", 30]], auto, (v) => change("sync", { auto: v }), "sync.auto", auto ? "Each time it turns on Wi-Fi for a moment. Tap Sync for one right away." : "Now only when you tap Sync on the Kindle. That saves a little battery."));
   const { build, version, device } = state.about;
   $("#version").textContent = build ? `Tindle OS, version ${version}. ${!device?.build ? "" : device.build < build ? `Your Kindle has ${device.version ? `version ${device.version}` : "an older one"} and updates with its next sync.` : "Your Kindle has it too."}` : "";
 }

@@ -53,7 +53,7 @@ The site is meant to stay within Cloudflare's free plan, where going over a limi
 2. On the Kindle, open **More**, **Connection**, then **Connect your website**.
 3. Type your site's address (replace the one already filled in) and the code.
 
-After that, tap **Sync** under **More** to swap changes, fetch books and get anything new. The Kindle also does this by itself, once a day unless you choose every few hours or never, when you open or wake it. It turns Wi-Fi on for that and off again afterwards. Below 15% battery it waits, unless it is charging.
+After that, tap **Sync** under **More** to swap changes, fetch books and get anything new. The Kindle also does this by itself, once a day unless you choose weekly, monthly, every few hours or never, when you open or wake it. It turns Wi-Fi on for that and off again afterwards. Below 15% battery it waits, unless it is charging.
 
 ## Updates
 

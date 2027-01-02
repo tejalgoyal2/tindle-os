@@ -333,7 +333,7 @@ local function say(text)
 end
 
 -- Swap changes with the website, fetch what's waiting, and move to a newer Tindle if there is one.
--- By itself this happens at most once a day; `asked` is you tapping Sync.
+-- By itself this happens as often as you chose; `asked` is you tapping Sync.
 function App:update(asked)
     if not Sync.paired() then if asked then self:connect() end return end
     if live.busy then return end
@@ -428,16 +428,21 @@ function App:noWifi()
     })
 end
 
--- By itself, on opening or waking: once a day, every few hours, or never, whichever you chose. Not on a nearly
--- empty battery. If it can't get through it tries again an hour later, a few times at most.
+-- By itself, on opening or waking: every few hours, once a day, a week or a month, or never, whichever you chose.
+-- Not on a nearly empty battery. If it can't get through it tries again an hour later, a few times at most a day.
 function App:daily()
     local often = Prefs.get("sync", "auto")
     if often == 0 or not Sync.paired() or live.busy then return end
     local now, tried = os.time(), Store.file:readSetting("tried") or {}
     local last = Sync.last()
-    if often == 1 and Store.day(last) == Store.today() or often > 1 and now - last < 4 * 3600 and now >= last then return end
+    if often == 4 then
+        if now - last < 4 * 3600 and now >= last then return end
+    elseif last > 0 then -- counted in days on the calendar, so a week is a week whatever the hour was
+        local from, today = Store.day(last), Store.today()
+        if today >= from and today < Store.shift(from, often) then return end
+    end
     if tried.day ~= Store.today() then tried = { day = Store.today(), n = 0, at = 0 } end
-    if tried.n >= (often > 1 and 8 or 3) or now - tried.at < 3600 and now >= tried.at then return end
+    if tried.n >= (often == 4 and 8 or 3) or now - tried.at < 3600 and now >= tried.at then return end
     local power = Device:getPowerDevice()
     if power:getCapacity() < 15 and not power:isCharging() then return end
     tried.n, tried.at = tried.n + 1, now

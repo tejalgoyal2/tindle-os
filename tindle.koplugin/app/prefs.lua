@@ -34,10 +34,10 @@ local FIELDS = {
             set = function(v) Store.keep("start_page", v) end,
         },
     },
-    sync = { -- how often it looks for news by itself: 0 never, 1 once a day, 4 every few hours
+    sync = { -- how often it looks for news by itself: 0 never, 4 every few hours, or every 1, 7 or 30 days
         auto = {
-            low = 0, high = 4,
-            get = function() local n = tonumber(Store.file:readSetting("sync_auto")); return (n == 0 or n == 4) and n or 1 end,
+            low = 0, high = 30,
+            get = function() local n = tonumber(Store.file:readSetting("sync_auto")); return (n == 0 or n == 4 or n == 7 or n == 30) and n or 1 end,
             set = function(v) Store.keep("sync_auto", v) end,
         },
     },

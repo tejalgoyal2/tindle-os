@@ -2,6 +2,7 @@
 -- the same two things: a corner of the valley on top and the row of places along the bottom, so
 -- there is always a way to everywhere. Sizes are given for a 1264-wide screen and scaled to the real one.
 local Blitbuffer = require("ffi/blitbuffer")
+local ffi = require("ffi")
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -23,6 +24,7 @@ local Screen = Device.screen
 
 local Page = InputContainer:extend{
     covers_fullscreen = true, app = nil, place = nil, lift = 0,
+    side = 0, -- 0 upright, 1 and 2 on a long side, 3 upside down, for the few pages that turn
     BLACK = Blitbuffer.COLOR_BLACK, WHITE = Blitbuffer.COLOR_WHITE,
     INK = Blitbuffer.Color8(0x22), GREY = Blitbuffer.Color8(0x66), PALE = Blitbuffer.Color8(0xBB), MIST = Blitbuffer.Color8(0xEE), DIM = Blitbuffer.Color8(0x55), SLATE = Blitbuffer.Color8(0x44),
 }
@@ -59,6 +61,47 @@ function Page:init()
         self.ges_events[name] = { GestureRange:new{ ges = g, range = self.dimen } }
     end
     if self.setup then self:setup() end
+end
+
+-- Turned -----------------------------------------------------------------------------------
+-- A turned page is drawn the way you'll see it and then turned, so only this page turns: KOReader and every other
+-- page stay as they are. What's drawn, tapped and swiped is said in the page's own numbers; these translate.
+function Page:stand(side)
+    self.side = side
+    local w, h = self.dimen.w, self.dimen.h
+    if side == 1 or side == 2 then self.W, self.H = h, w else self.W, self.H = w, h end
+end
+-- Where a point of the screen is on the page.
+function Page:finger(x, y)
+    if self.side == 1 then return self.W - 1 - y, x elseif self.side == 2 then return y, self.H - 1 - x
+    elseif self.side == 3 then return self.W - 1 - x, self.H - 1 - y end
+    return x, y
+end
+-- Where a part of the page is on the screen.
+function Page:where(x, y, w, h)
+    if self.side == 1 then return y, self.W - x - w, h, w elseif self.side == 2 then return self.H - y - h, x, h, w
+    elseif self.side == 3 then return self.W - x - w, self.H - y - h, w, h end
+    return x, y, w, h
+end
+-- The picture itself. On a long side its left edge goes to the bottom of the screen, or to the top.
+function Page:turned(flat)
+    local w, h, up = flat:getWidth(), flat:getHeight(), self.side == 1
+    if self.side == 3 then -- upside down: the same shape, from the last dot to the first
+        local out = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+        for y = 0, h - 1 do
+            local line, to = ffi.cast("uint8_t *", flat:getPixelP(0, y)), ffi.cast("uint8_t *", out:getPixelP(0, h - 1 - y))
+            for x = 0, w - 1 do to[w - 1 - x] = line[x] end
+        end
+        return out
+    end
+    local out, rows = Blitbuffer.new(h, w, Blitbuffer.TYPE_BB8), {}
+    for y = 0, w - 1 do rows[y] = ffi.cast("uint8_t *", out:getPixelP(0, y)) end
+    for y = 0, h - 1 do
+        local line = ffi.cast("uint8_t *", flat:getPixelP(0, y))
+        local x = up and y or h - 1 - y
+        for along = 0, w - 1 do rows[up and w - 1 - along or along][x] = line[along] end
+    end
+    return out
 end
 
 function Page:text(str, x, base, size, opt)
@@ -182,8 +225,9 @@ function Page:minute()
         Clock.set()
         if self.bb and self.dial then
             local d = self.dial
-            self:hands()
-            local part = Geom:new{ x = d.x, y = d.y, w = d.w, h = d.h }
+            local x, y, w, h = self:where(d.x, d.y, d.w, d.h)
+            if self.side == 0 then self:hands() else self:wipe() end
+            local part = Geom:new{ x = x, y = y, w = w, h = h }
             UIManager:setDirty(self, function() return "ui", part end)
         end
         self:minute()
@@ -307,13 +351,18 @@ function Page:draw()
         self:para(_("This page couldn't be drawn. Everything you've written down is safe. Sync from More; a fix may be waiting."), self.M, px(260), self.W - 2 * self.M, 46)
     end
     if self.place then self:places() end
+    if self.side ~= 0 then
+        local flat = self.bb
+        self.bb = self:turned(flat)
+        flat:free()
+    end
 end
 
 -- KOReader calls these four itself, and would stop at the first error in them. So none gets out.
 function Page:paintTo(bb, x, y)
     Safe.call("painting " .. (self.place or "a page"), function()
         if not self.bb then self:draw() end
-        bb:blitFrom(self.bb, x, y + self.lift, 0, 0, self.W, self.H)
+        bb:blitFrom(self.bb, x, y + self.lift, 0, 0, self.bb:getWidth(), self.bb:getHeight())
     end)
 end
 
@@ -325,12 +374,14 @@ end
 -- Draw again. Naming the part that changed keeps the rest of the screen still.
 function Page:refresh(x, y, w, h)
     self:wipe()
-    local part = Geom:new{ x = math.floor(x or 0), y = math.floor(y or 0) + self.lift, w = math.floor(w or self.W), h = math.floor(h or self.H) }
+    x, y, w, h = self:where(x or 0, y or 0, w or self.W, h or self.H)
+    local part = Geom:new{ x = math.floor(x), y = math.floor(y) + self.lift, w = math.floor(w), h = math.floor(h) }
     UIManager:setDirty(self, function() return "ui", part end)
 end
 
 function Page:onShow()
-    local part = Geom:new{ x = 0, y = self.lift, w = self.W, h = self.H }
+    local x, y, w, h = self:where(0, 0, self.W, self.H)
+    local part = Geom:new{ x = x, y = y + self.lift, w = w, h = h }
     UIManager:setDirty(self, function() return self.tall and "ui" or "full", part end)
     self:minute()
     return true
@@ -348,10 +399,10 @@ function Page:shut() UIManager:close(self) end
 function Page:refreshStatus() if self.place then self:refresh(self.W / 3, 0, self.W * 2 / 3, px(110)) end end
 
 function Page:whatIsAt(ges)
+    local x, y = self:finger(ges.pos.x, ges.pos.y - self.lift)
     for i = #(self.hits or {}), 1, -1 do
         local h = self.hits[i]
-        local y = ges.pos.y - self.lift
-        if ges.pos.x >= h.x and ges.pos.x < h.x + h.w and y >= h.y and y < h.y + h.h then return h end
+        if x >= h.x and x < h.x + h.w and y >= h.y and y < h.y + h.h then return h end
     end
 end
 -- A tap that goes wrong is noted for the website and forgotten here. KOReader itself would stop.
@@ -386,10 +437,18 @@ end
 -- The same everywhere, and the same as KOReader has it inside a book: up or down along the left edge is the light,
 -- along the right one its warmth, two fingers are the light as well, and a short slanted swipe cleans the screen.
 -- Between the edges it's down from the top for More, up from the bottom for home, and to the right for back.
--- What's left over is for the page itself.
+-- What's left over is for the page itself. A turned page reads the same swipes the way you hold it, all but the
+-- light, which stays with the upright screen.
 local SLANTED = { northeast = true, northwest = true, southeast = true, southwest = true }
+local TURNED = { { north = "east", east = "south", south = "west", west = "north" }, { north = "west", west = "south", south = "east", east = "north" },
+    { north = "south", south = "north", east = "west", west = "east" } }
 function Page:onSwipe(_, ges)
-    local way, edge = ges.direction, Light.edge(ges)
+    local side = self.side
+    if side ~= 0 then
+        local x, y = self:finger(ges.pos.x, ges.pos.y)
+        ges = { pos = { x = x, y = y }, direction = TURNED[side][ges.direction] or ges.direction, distance = ges.distance }
+    end
+    local way, edge = ges.direction, side == 0 and Light.edge(ges) or nil
     if self.tall then
         if edge and (way == "north" or ges.pos.y < self.lift) then self:shine(edge, ges) elseif way == "south" then self:shut() end
         return true
@@ -409,7 +468,7 @@ function Page:onMultiswipe(_, ges)
     return true
 end
 function Page:onTwoFingerSwipe(_, ges)
-    if (ges.direction == "north" or ges.direction == "south") and Light.has() then self:shine("light", ges) end
+    if self.side == 0 and (ges.direction == "north" or ges.direction == "south") and Light.has() then self:shine("light", ges) end
     return true
 end
 -- A page that shows the light somewhere keeps up with the finger.

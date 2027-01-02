@@ -137,7 +137,7 @@ function pages.wireless(self)
     add{ icon = "i-search", text = _("Choose a network"), go = function() app:networks() end }
     if paired then
         add{ icon = "i-refresh", text = _("Sync now"), value = status, go = function() app:update(true) end }
-        add{ icon = "i-clock", text = _("By itself"), pick = { { _("Never"), 0 }, { _("Once a day"), 1 }, { _("Every few hours"), 4 } }, now = Prefs.get("sync", "auto"), set = function(v) Prefs.set("sync", "auto", v, app) end }
+        add{ icon = "i-clock", text = _("By itself"), pick = { { _("Never"), 0 }, { _("Every few hours"), 4 }, { _("Once a day"), 1 }, { _("Once a week"), 7 }, { _("Once a month"), 30 } }, now = Prefs.get("sync", "auto"), set = function(v) Prefs.set("sync", "auto", v, app) end }
         add{ icon = "i-globe", text = _("Website"), value = Sync.settings().url:gsub("^https?://", "") }
     end
     add{ icon = "i-plus", text = paired and _("Connect another website") or _("Connect your website"), note = _("It shows you a code. Type it here."), go = function() app:connect() end }

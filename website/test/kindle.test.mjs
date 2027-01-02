@@ -50,6 +50,7 @@ for (const look of looks.filter((_, i) => i % 2 === (part === "pages" ? 0 : 1)))
       for (let i = 0; i < 9; i++) { const h = get(k.page().it, "hits").a.find((x) => get(x, "what") === "turn"); if (!h) break; k.gesture("tap", get(h, "x") + get(h, "w") / 2, get(h, "y") + get(h, "h") / 2); step(300); fine(`shelf ${i + 2}, ${look.id}`); if (get(k.page().it, "from") === 1) break; }
       assert.ok(["Books", "To read", "Articles", "Artifacts", "Manga"].filter((l) => [...labels].some((x) => x.includes(l))).length >= 4, "shelves: " + [...labels]);
     }
+    if (hour === 12) { const store = get(k.G.require("tindle/store"), "file"); for (const side of [1, 2, 3]) { store.saveSetting(store, "sudoku_side", side); k.go("sudoku"); step(400); fine(`sudoku on side ${side}, ${look.id}`); } store.delSetting(store, "sudoku_side"); }
     k.sleep(); step(200); fine(`asleep, ${look.id}`); k.wake(); step(200);
   }
   const tones = new Set(k.screen.d); assert.ok(tones.size > 4, look.id + " has more than black and white");
@@ -207,14 +208,40 @@ k.go("shelves"); step(1500); press("take"); step(1500); fine("a book off the she
   const need = (n) => k.G.require(n), share = need("pluginshare"), store = get(need("tindle/store"), "file"); assert.ok(!share.keepalive && !share.pause_auto_suspend); k.battery = 80; k.go("desk"); step(300); assert.ok(share.keepalive && share.pause_auto_suspend, "the desk clock stays awake");
   k.battery = 8; step(61000); assert.ok(!share.keepalive && !share.pause_auto_suspend, "but doesn't empty the battery"); k.charging = true; step(61000); assert.ok(share.keepalive, "plugged in it does again"); k.sleep(); k.wake(); step(61000); fine("a desk clock after a nap"); k.charging = false; k.battery = undefined; k.go("more"); step(300); assert.ok(!share.keepalive && !share.pause_auto_suspend);
 }
-// Looking for news by itself: once a day, every few hours, or never.
+// Looking for news by itself: every few hours, once a day, a week or a month, or never.
 {
   const need = (n) => k.G.require(n), Prefs = need("tindle/prefs"), store = get(need("tindle/store"), "file"), set = (v) => get(Prefs, "set")("sync", "auto", v), Sync = need("tindle/sync"); let last = 0, runs = 0; const [was, ran] = [Sync.last, Sync.run]; Sync.last = () => last; Sync.run = () => { runs++; return false; };
   const looks = (hours) => { store.delSetting(store, "tried"); last = Math.floor(clock.now() / 1000) - hours * 3600; runs = 0; get(App(), "daily")(k.app); step(3000); return runs; }; const App = () => need("tindle/app");
-  set(0); assert.equal(looks(500), 0, "never"); set(1); assert.equal(looks(30), 1, "once a day"); assert.equal(looks(0), 0); set(4); assert.equal(looks(5), 1, "every few hours"); assert.equal(looks(2), 0); set(1); Sync.last = was; Sync.run = ran; fine("looking for news");
+  set(0); assert.equal(looks(500), 0, "never"); set(1); assert.equal(looks(30), 1, "once a day"); assert.equal(looks(0), 0); set(4); assert.equal(looks(5), 1, "every few hours"); assert.equal(looks(2), 0); set(7); assert.equal(looks(24 * 6), 0); assert.equal(looks(24 * 7), 1, "once a week"); set(30); assert.equal(looks(24 * 29), 0); assert.equal(looks(24 * 30), 1, "once a month"); last = 0; store.delSetting(store, "tried"); runs = 0; get(App(), "daily")(k.app); step(3000); assert.equal(runs, 1, "never synced yet"); set(1); Sync.last = was; Sync.run = ran; fine("looking for news");
 }
 // The desk clock, all ways round, and leaving it from each.
 for (let side = 0; side < 4; side++) { k.go("desk"); step(130000); fine("the desk clock, " + side); k.gesture("tap", side % 3 === 0 ? W - 20 : side === 1 ? 20 : W - 20, side % 3 === 0 ? 20 : side === 1 ? 20 : H - 20); step(300); assert.equal(get(k.page().it, "side"), (side + 1) % 3, "it turned"); fine("turned"); k.gesture("tap", W / 2, H / 2); step(300); assert.equal(k.page().place, "more", "and out"); }
+
+// Sudoku, all ways round: every tap lands on the screen where the turned page shows the button, and nothing is drawn outside it.
+{
+  const need = (n) => k.G.require(n), store = get(need("tindle/store"), "file"), it = () => k.page().it, side = () => get(it(), "side") ?? 0;
+  const hits = (what) => get(it(), "hits").a.filter((h) => get(h, "what") === what);
+  const screen = (x, y) => (side() === 1 ? [y, get(it(), "W") - 1 - x] : side() === 2 ? [get(it(), "H") - 1 - y, x] : side() === 3 ? [get(it(), "W") - 1 - x, get(it(), "H") - 1 - y] : [x, y]);
+  const press = (what, n = 0) => { const h = hits(what)[n]; assert.ok(h, `sudoku, side ${side()}: nothing to tap for ${what}`); const [x, y, w, t] = ["x", "y", "w", "h"].map((key) => get(h, key)); assert.ok(x >= 0 && y >= 0 && x + w <= get(it(), "W") + 1 && y + t <= get(it(), "H") + 1, `${what} is on the page, side ${side()}`); k.gesture("tap", ...screen(x + w / 2, y + t / 2)); step(400); fine(`sudoku, ${what}, side ${side()}`); };
+  store.delSetting(store, "sudoku"); store.delSetting(store, "sudoku_side"); k.go("sudoku"); step(300);
+  for (const turn of [1, 3, 2, 0]) { // a quarter further round each time
+    press("turn"); assert.equal(side(), turn, "the lobby turns"); assert.equal(get(it(), "W") > get(it(), "H"), turn === 1 || turn === 2);
+    press("start", 1); assert.equal(hits("cell").length, 81); assert.equal(hits("number").filter((h) => get(h, "arg") > 0).length, 9); assert.ok(hits("go").length >= 5, "the places stay while you play");
+    const game = () => get(it(), "game"), empty = Array.from({ length: 81 }, (_, i) => i).find((i) => get(get(game(), "given"), i + 1) === 0), right = get(get(game(), "answer"), empty + 1);
+    press("cell", empty); press("number", hits("number").findIndex((h) => get(h, "arg") === right)); assert.equal(get(get(game(), "cells"), empty + 1), right, "the number went in");
+    press("hint"); press("hint"); press("leave"); assert.equal(hits("number").length, 0, "asked first"); press("stay"); assert.ok(game(), "and kept");
+    press("turn"); press("turn"); press("turn"); press("turn"); assert.equal(side(), turn, "all the way round"); assert.equal(get(get(game(), "cells"), empty + 1), right, "with the game as it was");
+    k.sleep(); step(200); k.wake(); step(900); fine("sudoku after a nap, side " + turn); step(61000); fine("sudoku a minute later, side " + turn);
+    // Off to the library by the bar, and back: the same game, the same way up.
+    press("go", hits("go").findIndex((h) => get(h, "arg") === "shelves")); assert.equal(k.page().place, "shelves"); assert.equal(side(), 0, "only Sudoku turns");
+    k.go("sudoku"); step(300); assert.equal(side(), turn); assert.equal(get(get(game(), "cells"), empty + 1), right, "the game waited");
+    // A swipe to the right, as you hold it, goes back.
+    const [a, b] = screen(get(it(), "W") / 2, get(it(), "H") / 2); k.gesture("swipe", a, b, ["east", "north", "south", "west"][turn]); step(400); fine("swiping back, side " + turn); assert.equal(k.page().it && get(it(), "game"), undefined, "back at the puzzles");
+    k.go("sudoku"); step(300); assert.equal(side(), turn, "it remembers which way up"); assert.equal(hits("number").length > 0, true, "and the game waits");
+    press("leave"); press("stop"); assert.equal(game(), undefined, "thrown away"); step(61000); fine("the lobby a minute later, side " + turn);
+  }
+  k.go("desk"); step(300); k.gesture("tap", get(it(), "W") / 2, get(it(), "H") / 2); step(300); fine("after the turning");
+}
 
 console.log("browser Kindle good: reading, light, clock and the rest"); process.exit(0);
 }
